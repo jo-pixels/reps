@@ -615,3 +615,12 @@ input[type=date]::-webkit-date-and-time-value {
   font-size: 30px;
   color: var(--fill);
 }
+.bar.gold i {
+  background: #ffcd4f;
+}
+.streak .ring .best {
+  position: absolute;
+  top: calc(50% + 20cqmin);
+  font-size: max(10px, 9cqmin);
+  color: var(--mute);
+}

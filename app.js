@@ -143,7 +143,7 @@ function plan() {
   const t = today(), r = restOn(t), mon = noon(t);
   mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
   const week = new Set(db.logs.filter((l) => l.date >= key(mon)).map((l) => l.date)).size, goal = 7 - r.length;
-  $("#plan").innerHTML = `<div class="row"><h2>This week</h2><b>${week}/${goal} days</b></div><div class="bar"><i style="width:${Math.min(100, week / goal * 100)}%"></i></div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-id="${d}" class="${r.includes(d) ? "" : "on"}" aria-pressed="${!r.includes(d)}">${DN[d]}</button>`).join("")}</div><small>Filled days are workout days. Blank days are rest days.</small>`;
+  $("#plan").innerHTML = `<div class="row"><h2>This week</h2><b>${week}/${goal} days</b></div><div class="bar${week >= goal ? " gold" : ""}"><i style="width:${Math.min(100, week / goal * 100)}%"></i></div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-id="${d}" class="${r.includes(d) ? "" : "on"}" aria-pressed="${!r.includes(d)}">${DN[d]}</button>`).join("")}</div><small>Filled days are workout days. Blank days are rest days.</small>`;
 }
 function head() {
   plan();
@@ -151,7 +151,7 @@ function head() {
   const logged = db.logs.some((l) => l.date === t), mon = noon(t);
   mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
   const week = new Set(db.logs.filter((l) => l.date >= key(mon)).map((l) => l.date)).size, goal = 7 - restOn(t).length;
-  $("#streak").innerHTML = `<div class="tiles"><div class="tile streak"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle class="left${!logged && !isRest(t) && left <= 216e5 && streak() ? " risk" : ""}" style="animation-delay:-${Date.now() % 3e3}ms" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${logged || isRest(t) ? 100 : left / 864e5 * 100} 100"/></svg><b>${streak()}</b></div>${!logged && !isRest(t) && left <= 216e5 && streak() ? '<span class="mute">resets at midnight</span>' : ""}</div><div class="tile">${calendar()}</div></div>
+  $("#streak").innerHTML = `<div class="tiles"><div class="tile streak"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle class="left${!logged && !isRest(t) && left <= 216e5 && streak() ? " risk" : ""}" style="animation-delay:-${Date.now() % 3e3}ms" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${logged || isRest(t) ? 100 : left / 864e5 * 100} 100"/></svg><b>${streak()}</b>${bestStreak() > streak() ? `<small class="best">best ${bestStreak()}</small>` : ""}</div>${!logged && !isRest(t) && left <= 216e5 && streak() ? '<span class="mute">resets at midnight</span>' : ""}</div><div class="tile">${calendar()}</div></div>
 `;
 }
 const exRows = (list, log) => list.map((x, i) => `<div class="ex" data-i="${i}"><div class="top"><button data-a="fold" aria-label="Show or hide sets" aria-expanded="${!x.closed}">${x.closed ? "›" : "⌄"}</button>${x.img ? `<img class="thumb" crossorigin="anonymous" alt="" src="${esc(BASE + "exercises/" + x.img)}">` : ""}<input data-f="name" placeholder="Exercise name" aria-label="Exercise name" value="${esc(x.name)}"></div>
@@ -495,6 +495,8 @@ function toXML() {
   db.schedules.forEach((s) => add(doc.documentElement, "schedule", { from: s.from, rest: s.rest.join(",") }));
   db.equipment.forEach((name) => add(doc.documentElement, "equipment", { name }));
   if (db.unit) doc.documentElement.setAttribute("unit", db.unit);
+  doc.documentElement.setAttribute("rest", restSeconds());
+  doc.documentElement.setAttribute("awake", db.awake !== false);
   return new XMLSerializer().serializeToString(doc);
 }
 async function exportXML() {
@@ -527,7 +529,11 @@ async function importXML(f) {
     schedules: all("schedule").map((n) => ({ from: g(n, "from"), rest: g(n, "rest").split(",").filter(Boolean).map(Number) }))
   };
   [...next.routines, ...next.logs].forEach((w) => w.id = w.id.replace(/\W/g, ""));
+  const rest = g(doc.documentElement, "rest"), awake = g(doc.documentElement, "awake");
   db = next;
+  if (REST.some(([v]) => String(v) === rest)) db.rest = Number(rest);
+  if (awake) db.awake = awake === "true";
+  db.since = db.lastExport = today();
   metricDefault();
   canSave = true;
   draft = null;
@@ -688,5 +694,17 @@ render = function() {
   if (view !== "log") stopRest();
   wake();
 };
+
+function bestStreak() {
+  const done = new Set(db.logs.map((l) => l.date));
+  if (!done.size) return 0;
+  const d = noon([...done].sort()[0]);
+  let n = 0, best = 0;
+  for (let k = key(d); k <= today(); d.setDate(d.getDate() + 1), k = key(d)) {
+    if (done.has(k)) best = Math.max(best, ++n);
+    else if (!isRest(k) && k !== today()) n = 0;
+  }
+  return best;
+}
 
 go("today");
