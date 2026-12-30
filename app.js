@@ -578,7 +578,7 @@ function exported() {
   save();
 }
 
-SUB.push("workout");
+SUB.splice(SUB.indexOf("backup"), 0, "workout");
 views.workout = () => `<div class="card"><h2>Workout</h2>
 <label>Rest timer<select id="rest">${REST.map(([v, n]) => `<option value="${v}"${v === restSeconds() ? " selected" : ""}>${n}</option>`).join("")}</select></label>
 <label class="chip"><input type="checkbox" id="awake"${db.awake !== false ? " checked" : ""}>Keep screen awake while logging</label></div>`;
