@@ -48,29 +48,11 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 
 Log from the home screen icon. On iPhone, its data may be separate from Safari’s.
 
-## Hosting on GitHub Pages
-1. Upload all the app files to the root of your repository.
-2. Go to **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**, pick your branch and the `/ (root)` folder, then save.
-4. Open the address GitHub shows.
-
 ## Your data
 Data is stored in your browser. Clearing website data, or losing your phone, erases it, so export a backup regularly. Importing a backup replaces the data in the app.
 
-Don’t commit your backup files to a public repository.
-
 ## Offline use
 The app works offline after it has been loaded online. The exercise library and photos are available offline once they have been downloaded.
-
-## Files
-| File | Purpose |
-| --- | --- |
-| `index.html` | Page structure |
-| `app.js` | App behaviour |
-| `styles.css` | Colours and layout |
-| `sw.js` | Offline caching |
-| `manifest.json` | Home screen app settings |
-| `icon.png` | App icon |
 
 ## Credits
 Exercise data and photos come from [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), a public domain dataset.
