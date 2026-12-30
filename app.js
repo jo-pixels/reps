@@ -283,7 +283,10 @@ $("#plan").onclick = (e) => {
 $("#menu").onclick = () => drawer(true);
 $("#shade").onclick = () => drawer(false);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") drawer(false);
+  if (e.key === "Escape") {
+    drawer(false);
+    $("#lb").hidden = true;
+  }
 });
 $("#nav").onclick = (e) => {
   const v = e.target.dataset.v;
@@ -313,7 +316,7 @@ $("#view").oninput = (e) => {
   else if (f === "done") {
     x.rows[row.dataset.s].done = t.checked;
     row.classList.toggle("done", t.checked);
-    if (t.checked && view === "log" && saveLog()) say("Progress saved");
+    if (view === "log" && saveLog()) say("Progress saved");
   } else x.rows[row.dataset.s][f] = t.value;
 };
 let swipe = null;
@@ -441,7 +444,13 @@ $("#view").onchange = (e) => {
     return render();
   }
   if (["muscle", "mine", "gearf"].includes(t.id)) {
-    if (t.id === "mine") mine = t.checked;
+    if (t.id === "mine") {
+      mine = t.checked;
+      if (mine && gearF && gearF !== "body only" && !db.equipment.includes(gearF)) {
+        gearF = "";
+        $("#gearf").value = "";
+      }
+    }
     else if (t.id === "gearf") {
       gearF = t.value;
       if (gearF) {
