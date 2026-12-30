@@ -75,9 +75,11 @@ function gear() {
   }
   return `<div class="card"><h2>My equipment</h2><p class="mute">Tick what you own. Bodyweight is always included.</p>${[...new Set(lib.map(eq))].filter((n) => n !== "body only").sort().map((n) => `<label class="chip"><input type="checkbox" data-eq="${esc(n)}"${db.equipment.includes(n) ? " checked" : ""}>${esc(n)}</label>`).join("")}</div>`;
 }
+let sayTimer = 0;
 function say(t) {
   $("#msg").textContent = t;
-  setTimeout(() => $("#msg").textContent = "", 4e3);
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => $("#msg").textContent = "", 4e3);
 }
 function save() {
   try {
@@ -148,9 +150,7 @@ function plan() {
 function head() {
   plan();
   const now = new Date(), end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), left = end - now, t = today();
-  const logged = db.logs.some((l) => l.date === t), mon = noon(t);
-  mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
-  const week = new Set(db.logs.filter((l) => l.date >= key(mon)).map((l) => l.date)).size, goal = 7 - restOn(t).length;
+  const logged = db.logs.some((l) => l.date === t);
   $("#streak").innerHTML = `<div class="tiles"><div class="tile streak"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle class="left${!logged && !isRest(t) && left <= 216e5 && streak() ? " risk" : ""}" style="animation-delay:-${Date.now() % 3e3}ms" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${logged || isRest(t) ? 100 : left / 864e5 * 100} 100"/></svg><b>${streak()}</b>${bestStreak() > streak() ? `<small class="best">best ${bestStreak()}</small>` : ""}</div>${!logged && !isRest(t) && left <= 216e5 && streak() ? '<span class="mute">resets at midnight</span>' : ""}</div><div class="tile">${calendar()}</div></div>
 `;
 }
@@ -294,7 +294,7 @@ $("#nav").onclick = (e) => {
 };
 function setRest(rest) {
   const t = today();
-  if (!db.schedules.length) db.schedules.push({ from: t, rest });
+  if (!db.schedules.length) db.schedules.push({ from: "0000-01-01", rest: restOn(t) });
   db.schedules = db.schedules.filter((s) => s.from !== t);
   db.schedules.push({ from: t, rest });
   save();
@@ -333,6 +333,7 @@ $("#view").onpointerup = (e) => {
   swipe = null;
   if (e.clientX - x < -80) {
     draft.ex[row.closest(".ex").dataset.i].rows.pop();
+    autosave();
     render();
   } else row.style.transform = "";
 };
@@ -371,6 +372,7 @@ $("#view").onclick = (e) => {
     draft.ex = draft.ex.filter((e2) => e2.name.trim());
     draft.ex.push({ ...blank(), name: x.name, img: x.images[0] || "", muscle: x.primaryMuscles.join(", "), equipment: x.equipment || "" });
     picking = false;
+    autosave();
     render();
     say("Added " + x.name);
     $("#view").querySelectorAll?.(".ex")[draft.ex.length - 1]?.scrollIntoView();
@@ -399,6 +401,7 @@ $("#view").onclick = (e) => {
     draft = null;
     picking = false;
   }
+  if (["addset", "up", "down", "delx"].includes(a)) autosave();
   if (a === "progress" || a === "savelog") {
     if (!saveLog()) return say("Add at least one exercise.");
     say("Saved");
@@ -445,6 +448,7 @@ $("#view").onchange = (e) => {
   const t = e.target;
   if (t.id === "ldate") {
     draft.date = t.value && t.value < today() ? t.value : today();
+    autosave();
     return render();
   }
   if (["muscle", "mine", "gearf"].includes(t.id)) {
@@ -475,7 +479,10 @@ $("#view").onchange = (e) => {
     if (t.checked) db.equipment.push(t.dataset.eq);
     save();
   }
-  if (e.target.id === "file" && e.target.files[0]) importXML(e.target.files[0]);
+  if (e.target.id === "file" && e.target.files[0]) {
+    importXML(e.target.files[0]);
+    e.target.value = "";
+  }
 };
 function toXML() {
   const doc = document.implementation.createDocument(null, "reps");
@@ -530,6 +537,8 @@ async function importXML(f) {
   };
   [...next.routines, ...next.logs].forEach((w) => w.id = w.id.replace(/\W/g, ""));
   const rest = g(doc.documentElement, "rest"), awake = g(doc.documentElement, "awake");
+  const hasData = db.logs.length || db.routines.length;
+  if (hasData && !confirm("Replace the data in this app with this backup?")) return;
   db = next;
   if (REST.some(([v]) => String(v) === rest)) db.rest = Number(rest);
   if (awake) db.awake = awake === "true";
@@ -706,5 +715,12 @@ function bestStreak() {
   }
   return best;
 }
+
+function autosave() {
+  if (view === "log" && draft?.id) saveLog();
+}
+$("#view").addEventListener("change", (e) => {
+  if (["name", "reps", "weight"].includes(e.target.dataset.f)) autosave();
+});
 
 go("today");
