@@ -155,7 +155,7 @@ function head() {
 `;
 }
 const exRows = (list, log) => list.map((x, i) => `<div class="ex" data-i="${i}"><div class="top"><button data-a="fold" aria-label="Show or hide sets" aria-expanded="${!x.closed}">${x.closed ? "›" : "⌄"}</button>${x.img ? `<img class="thumb" crossorigin="anonymous" alt="" src="${esc(BASE + "exercises/" + x.img)}">` : ""}<input data-f="name" placeholder="Exercise name" aria-label="Exercise name" value="${esc(x.name)}"></div>
-<div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></div>
+<div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><span><button class="trash" data-a="up" aria-label="Move exercise up">↑</button><button class="trash" data-a="down" aria-label="Move exercise down">↓</button><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></span></div>
 ${x.closed ? "" : x.rows.map((t, n) => `<div class="set${log && t.done ? " done" : ""}" data-s="${n}"><b>Set ${n + 1}</b><input data-f="reps" inputmode="numeric" aria-label="Reps" value="${esc(t.reps)}">reps<input data-f="weight" inputmode="decimal" aria-label="Weight" value="${esc(t.weight)}">${db.unit}${log ? `<input type="checkbox" data-f="done" aria-label="Set done"${t.done ? " checked" : ""}>` : ""}</div>`).join("") + (x.rows.length > 1 ? '<span class="hint">Swipe last set to delete</span>' : "") + '<button class="addset" data-a="addset">+ Add Set</button>'}</div>`).join("");
 const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button><button class="link" data-a="cancel">${draft.id && act === "savelog" ? "Close" : "Cancel"}</button></div>`;
 const plain = (l) => l.name.replace(/^\d{4}-\d\d-\d\d(_(Routine: )?)?/, "");
@@ -389,6 +389,10 @@ $("#view").onclick = (e) => {
     if (a === "fold") x.closed = !x.closed;
     else x.rows.push({ ...x.rows.at(-1) || { reps: "10", weight: "" }, done: false });
   }
+  if (a === "up" || a === "down") {
+    const i = Number(b.closest(".ex").dataset.i), j = a === "up" ? i - 1 : i + 1;
+    if (draft.ex[j]) [draft.ex[i], draft.ex[j]] = [draft.ex[j], draft.ex[i]];
+  }
   if (a === "addx") draft.ex.push(blank());
   if (a === "delx") draft.ex.splice(b.closest(".ex").dataset.i, 1);
   if (a === "cancel") {
@@ -497,7 +501,8 @@ async function exportXML() {
   const file = new File([toXML()], `reps-backup-${today()}.xml`, { type: "text/xml" });
   if (matchMedia("(pointer:coarse)").matches && navigator.canShare?.({ files: [file] })) {
     try {
-      return await navigator.share({ files: [file] });
+      await navigator.share({ files: [file] });
+      return exported();
     } catch (e) {
       if (e.name === "AbortError") return;
     }
@@ -507,6 +512,7 @@ async function exportXML() {
   a.download = file.name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5e3);
+  exported();
 }
 async function importXML(f) {
   const doc = new DOMParser().parseFromString(await f.text(), "text/xml");
@@ -555,4 +561,132 @@ document.addEventListener("click", (e) => {
   } else if (i.closest?.("#lb")) $("#lb").hidden = true;
 });
 document.addEventListener("gesturestart", (e) => e.preventDefault());
+const REST = [[0, "Off"], [30, "30 sec"], [60, "60 sec"], [120, "2 min"], [180, "3 min"], [300, "5 min"]];
+const restSeconds = () => db.rest ?? 60;
+if (!db.since) {
+  db.since = today();
+  if (db.logs.length) save();
+}
+function exported() {
+  db.lastExport = today();
+  save();
+}
+
+SUB.push("workout");
+views.workout = () => `<div class="card"><h2>Workout</h2>
+<label>Rest timer<select id="rest">${REST.map(([v, n]) => `<option value="${v}"${v === restSeconds() ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+<label class="chip"><input type="checkbox" id="awake"${db.awake !== false ? " checked" : ""}>Keep screen awake while logging</label></div>`;
+
+const bar = document.createElement("div");
+bar.id = "timer";
+bar.hidden = true;
+bar.innerHTML = '<span>Rest</span><b></b><button type="button">Skip</button>';
+document.body.appendChild(bar);
+let restEnd = 0, restTick = 0;
+function stopRest() {
+  clearInterval(restTick);
+  bar.hidden = true;
+}
+function showRest() {
+  const left = Math.max(0, Math.ceil((restEnd - Date.now()) / 1e3));
+  bar.querySelector("b").textContent = left ? Math.floor(left / 60) + ":" + pad(left % 60) : "Go!";
+  if (!left) {
+    clearInterval(restTick);
+    navigator.vibrate?.(300);
+    restTick = setTimeout(stopRest, 4e3);
+  }
+}
+function startRest() {
+  if (!restSeconds()) return;
+  stopRest();
+  restEnd = Date.now() + restSeconds() * 1e3;
+  bar.hidden = false;
+  showRest();
+  restTick = setInterval(showRest, 250);
+}
+bar.querySelector("button").onclick = stopRest;
+
+let lock = null, locking = false;
+async function wake() {
+  const want = db.awake !== false && view === "log" && !!draft && document.visibilityState === "visible";
+  if (!navigator.wakeLock || locking) return;
+  locking = true;
+  try {
+    if (want && (!lock || lock.released)) lock = await navigator.wakeLock.request("screen");
+    if (!want && lock) {
+      await lock.release();
+      lock = null;
+    }
+  } catch (e) {
+    lock = null;
+  }
+  locking = false;
+}
+document.addEventListener("visibilitychange", wake);
+
+$("#view").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.f === "done" && t.checked) startRest();
+  if (t.id === "rest") {
+    db.rest = Number(t.value);
+    save();
+    if (!db.rest) stopRest();
+  }
+  if (t.id === "awake") {
+    db.awake = t.checked;
+    save();
+  }
+  if (t.id === "record") {
+    record = t.value;
+    render();
+  }
+});
+
+let record = "";
+function records() {
+  const names = [...new Set(db.logs.flatMap((l) => l.ex.map((x) => x.name)))].sort();
+  if (!names.length) return "";
+  if (!names.includes(record)) record = names[0];
+  let best = 0, bestDate = "", reps = 0;
+  const sessions = [];
+  db.logs.forEach((l) => {
+    let top = 0;
+    l.ex.filter((x) => x.name === record).forEach((x) => x.rows.forEach((t) => {
+      top = Math.max(top, Number(weight(x, t.weight)) || 0);
+      reps = Math.max(reps, Number(t.reps) || 0);
+    }));
+    if (top > best) {
+      best = top;
+      bestDate = l.date;
+    }
+    if (top) sessions.push({ date: l.date, top });
+  });
+  const shown = sessions.slice(-8);
+  return `<div class="card"><h2>Personal records</h2><select id="record" aria-label="Exercise">${names.map((n) => `<option${n === record ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+<p>Heaviest: <b>${best ? best + " " + db.unit : "–"}</b>${bestDate ? ` <span class="mute">${bestDate}</span>` : ""}<br>Most reps in a set: <b>${reps || "–"}</b></p>
+<div class="chart">${shown.map((d) => `<div><small>${d.top}</small><i style="height:${d.top / best * 100}px"></i><small>${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8))}</small></div>`).join("")}</div></div>`;
+}
+views.stats = () => stats() + records();
+
+function backupNudge() {
+  const from = noon(db.lastExport || db.since), days = Math.round((noon(today()) - from) / 864e5);
+  if (!db.logs.length || days < 30 || db.snooze === today()) return "";
+  return `<div class="card"><h2>Back up your data</h2><p class="mute">It has been over a month since your last export.</p><button class="main" data-go="backup">Go to Backup</button><button class="link" id="later">Not today</button></div>`;
+}
+views.today = () => backupNudge() + upNext() + recent();
+$("#view").addEventListener("click", (e) => {
+  if (e.target.id === "later") {
+    db.snooze = today();
+    save();
+    render();
+  }
+});
+
+const baseRender = render;
+render = function() {
+  baseRender();
+  if (view !== "log") stopRest();
+  wake();
+};
+
 go("today");

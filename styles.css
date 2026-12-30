@@ -591,3 +591,27 @@ input[type=date]::-webkit-date-and-time-value {
   text-align: center;
   margin: 0;
 }
+#timer {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  max-width: 532px;
+  margin: auto;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: 0 4px 18px #0005;
+}
+#timer[hidden] {
+  display: none;
+}
+#timer b {
+  font-size: 30px;
+  color: var(--fill);
+}
