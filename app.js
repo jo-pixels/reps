@@ -676,8 +676,8 @@ views.stats = () => stats() + records();
 
 function backupNudge() {
   const from = noon(db.lastExport || db.since), days = Math.round((noon(today()) - from) / 864e5);
-  if (!db.logs.length || days < 30 || db.snooze === today()) return "";
-  return `<div class="card"><h2>Back up your data</h2><p class="mute">It has been over a month since your last export.</p><button class="main" data-go="backup">Go to Backup</button><button class="link" id="later">Not today</button></div>`;
+  if (!db.logs.length || days < 7 || db.snooze === today()) return "";
+  return `<div class="card"><h2>Back up your data</h2><p class="mute">It has been a week or more since your last export.</p><button class="main" data-go="backup">Go to Backup</button><button class="link" id="later">Not today</button></div>`;
 }
 views.today = () => backupNudge() + upNext() + recent();
 $("#view").addEventListener("click", (e) => {
