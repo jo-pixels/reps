@@ -157,7 +157,7 @@ function head() {
 const exRows = (list, log) => list.map((x, i) => `<div class="ex" data-i="${i}"><div class="top"><button data-a="fold" aria-label="Show or hide sets" aria-expanded="${!x.closed}">${x.closed ? "›" : "⌄"}</button>${x.img ? `<img class="thumb" crossorigin="anonymous" alt="" src="${esc(BASE + "exercises/" + x.img)}">` : ""}<input data-f="name" placeholder="Exercise name" aria-label="Exercise name" value="${esc(x.name)}"></div>
 <div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><span><button class="trash" data-a="up" aria-label="Move exercise up">↑</button><button class="trash" data-a="down" aria-label="Move exercise down">↓</button><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></span></div>
 ${x.closed ? "" : x.rows.map((t, n) => `<div class="set${log && t.done ? " done" : ""}" data-s="${n}"><b>Set ${n + 1}</b><input data-f="reps" inputmode="numeric" aria-label="Reps" value="${esc(t.reps)}">reps<input data-f="weight" inputmode="decimal" aria-label="Weight" value="${esc(t.weight)}">${db.unit}${log ? `<input type="checkbox" data-f="done" aria-label="Set done"${t.done ? " checked" : ""}>` : ""}</div>`).join("") + (x.rows.length > 1 ? '<span class="hint">Swipe last set to delete</span>' : "") + '<button class="addset" data-a="addset">+ Add Set</button>'}</div>`).join("");
-const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button><button class="link" data-a="cancel">${draft.id && act === "savelog" ? "Close" : "Cancel"}</button></div>`;
+const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button>${draft.id && act === "savelog" ? "" : '<button class="link" data-a="cancel">Cancel</button>'}</div>`;
 const plain = (l) => l.name.replace(/^\d{4}-\d\d-\d\d(_(Routine: )?)?/, "");
 function recent() {
   const l = db.logs.slice(-3).reverse();
@@ -202,6 +202,7 @@ function stats() {
   return `<div class="tabs" style="grid-template-columns:repeat(3,1fr)">${[["week", "Weekly"], ["month", "Monthly"], ["year", "Yearly"]].map(([v, n]) => `<button data-range="${v}"${v === range ? ' aria-current="page"' : ""}>${n}</button>`).join("")}</div>` + chart("Avg weight (" + db.unit + ")", "avg") + chart("Reps", "reps") + chart("Sets", "sets");
 }
 function saveLog() {
+  const cancel = () => document.querySelector('#view [data-a="cancel"]')?.remove();
   const ex = draft.ex.filter((x) => x.name.trim()).map(({ closed, ...x }) => ({ ...x, unit: db.unit, rows: x.rows.map((t) => ({ ...t })) }));
   if (!ex.length) return false;
   const date = draft.date || today();
@@ -212,6 +213,7 @@ function saveLog() {
   db.logs.sort((a, b) => a.date.localeCompare(b.date));
   save();
   head();
+  cancel();
   return true;
 }
 function upNext() {
