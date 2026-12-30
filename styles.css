@@ -578,3 +578,16 @@ select,
   background: var(--fill);
   color: var(--card);
 }
+input[type=date] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 46px;
+}
+input[type=date]::-webkit-date-and-time-value {
+  text-align: center;
+  margin: 0;
+}
