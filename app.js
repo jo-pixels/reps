@@ -1,0 +1,549 @@
+const KEY = "reps-v1", DN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], $ = (s) => document.querySelector(s);
+const pad = (n) => String(n).padStart(2, "0"), key = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), today = () => key(new Date());
+const noon = (k) => new Date(k + "T12:00:00"), uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let db = { routines: [], logs: [], schedules: [], equipment: [] }, canSave = true, view = "today", draft = null, seen = today();
+try {
+  const s = localStorage.getItem(KEY);
+  if (s) db = JSON.parse(s);
+} catch (e) {
+  canSave = false;
+}
+db.equipment ||= [];
+function norm(x, done) {
+  if (!x.rows) {
+    const n = Math.min(Math.max(parseInt(x.sets) || 1, 1), 30);
+    x.rows = Array.from({ length: n }, () => ({ reps: x.reps || "", weight: x.weight || "", done }));
+    delete x.sets;
+    delete x.reps;
+    delete x.weight;
+  }
+}
+function metricDefault() {
+  db.routines.forEach((w) => w.ex.forEach((x) => norm(x, false)));
+  db.logs.forEach((w) => w.ex.forEach((x) => norm(x, true)));
+  db.unit ||= "kg";
+  [...db.routines, ...db.logs].forEach((w) => w.ex.forEach((x) => x.unit ||= db.unit));
+}
+metricDefault();
+const BASE = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/";
+let lib = null, libError = false, loading = false, picking = false, q = "", muscle = "", gearF = "", mine = true, limit = 20;
+const eq = (x) => x.equipment || "unspecified";
+async function loadLib() {
+  if (lib || loading) return;
+  loading = true;
+  libError = false;
+  try {
+    const r = await fetch(BASE + "dist/exercises.json");
+    if (!r.ok) throw 0;
+    lib = await r.json();
+  } catch (e) {
+    libError = true;
+  }
+  loading = false;
+  render();
+}
+const pic = (p) => `<img crossorigin="anonymous" loading="lazy" alt="" src="${esc(BASE + "exercises/" + p)}">`;
+const wait = () => libError ? '<p>Could not load exercises. Check your connection.</p><button data-a="retry">Try again</button>' : '<p class="mute">Loading exercises…</p>';
+const unitOf = (x) => x.unit || db.unit;
+function weight(x, w) {
+  const n = Number(w);
+  if (!w || !db.unit || unitOf(x) === db.unit || !isFinite(n)) return w;
+  return String(Math.round((db.unit === "kg" ? n * 0.45359237 : n / 0.45359237) * 10) / 10);
+}
+const inUnit = (x) => ({ ...x, rows: x.rows.map((t) => ({ ...t, weight: weight(x, t.weight), done: false })), ...db.unit && { unit: db.unit } });
+function units() {
+  return `<div class="card"><h2>Weight units</h2><label class="chip"><input type="radio" name="unit" value="kg"${db.unit === "kg" ? " checked" : ""}>Metric (kg)</label><label class="chip"><input type="radio" name="unit" value="lb"${db.unit === "lb" ? " checked" : ""}>Imperial (lb)</label><p class="mute">Metric is the default. Switching converts your saved weights.</p></div>`;
+}
+function results() {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean), hits = (x) => terms.filter((t) => x.name.toLowerCase().includes(t)).length;
+  const list = lib.filter((x) => (!mine || x.equipment === "body only" || db.equipment.includes(eq(x))) && (!muscle || x.primaryMuscles.includes(muscle)) && (!gearF || eq(x) === gearF) && (!terms.length || hits(x))).sort((a, b) => hits(b) - hits(a));
+  return `<p class="mute">${list.length} exercises</p>` + list.slice(0, limit).map((x) => `<div class="card"><h2>${esc(x.name)}</h2><div class="pics">${x.images.slice(0, 2).map(pic).join("")}</div><small>${esc(eq(x))}, ${esc(x.primaryMuscles.join(", "))}</small><details><summary>How to do it</summary><ol>${x.instructions.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></details>${picking ? `<button class="main" data-a="pick" data-id="${esc(x.id)}">Add to workout</button>` : ""}</div>`).join("") + (list.length > limit ? '<button class="main" data-a="more">Show more</button>' : "");
+}
+function library() {
+  if (!lib) {
+    if (!libError) loadLib();
+    return `<div class="card">${picking ? '<button data-a="back">Back to workout</button>' : ""}${wait()}</div>`;
+  }
+  const ms = [...new Set(lib.flatMap((x) => x.primaryMuscles))].sort();
+  return `<div class="card">${picking ? '<button data-a="back">Back to workout</button>' : "<small>To add exercises, open a routine or log and tap Browse exercises.</small>"}<input id="q" type="search" placeholder="Search exercises" value="${esc(q)}"><select id="muscle" aria-label="Muscle"><option value="">All muscles</option>${ms.map((m) => `<option${m === muscle ? " selected" : ""}>${esc(m)}</option>`).join("")}</select><select id="gearf" aria-label="Equipment type"><option value="">All equipment types</option>${[...new Set(lib.map(eq))].sort().map((n) => `<option${n === gearF ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><label class="chip"><input type="checkbox" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label></div><div id="results">${results()}</div>`;
+}
+function gear() {
+  if (!lib) {
+    if (!libError) loadLib();
+    return `<div class="card">${wait()}</div>`;
+  }
+  return `<div class="card"><h2>My equipment</h2><p class="mute">Tick what you own. Bodyweight is always included.</p>${[...new Set(lib.map(eq))].filter((n) => n !== "body only").sort().map((n) => `<label class="chip"><input type="checkbox" data-eq="${esc(n)}"${db.equipment.includes(n) ? " checked" : ""}>${esc(n)}</label>`).join("")}</div>`;
+}
+function say(t) {
+  $("#msg").textContent = t;
+  setTimeout(() => $("#msg").textContent = "", 4e3);
+}
+function save() {
+  try {
+    if (!canSave) throw 0;
+    localStorage.setItem(KEY, JSON.stringify(db));
+  } catch (e) {
+    say("Could not save on this device. Export a backup now.");
+  }
+}
+navigator.storage?.persist?.();
+const restOn = (k) => ([...db.schedules].reverse().find((s) => s.from <= k) || db.schedules[0] || { rest: [0, 3, 6] }).rest;
+const isRest = (k) => restOn(k).includes(noon(k).getDay());
+function streak() {
+  const done = new Set(db.logs.map((l) => l.date));
+  if (!done.size) return 0;
+  const first = [...done].sort()[0], d = noon(today());
+  let n = 0;
+  for (let k = key(d); k >= first; d.setDate(d.getDate() - 1), k = key(d)) {
+    if (done.has(k)) n++;
+    else if (!isRest(k) && k !== today()) break;
+  }
+  return n;
+}
+let off = 0;
+function runs() {
+  const done = new Set(db.logs.map((l) => l.date)), run = new Set();
+  if (!done.size) return { done, run };
+  let chain = [];
+  const flush = () => {
+    while (chain.length && !done.has(chain.at(-1))) chain.pop();
+    if (chain.filter((k) => done.has(k)).length > 1) chain.forEach((k) => run.add(k));
+    chain = [];
+  };
+  for (let d = noon([...done].sort()[0]); key(d) <= today(); d.setDate(d.getDate() + 1)) {
+    const k = key(d);
+    if (done.has(k) || chain.length && isRest(k)) chain.push(k);
+    else if (k !== today()) flush();
+  }
+  flush();
+  return { done, run };
+}
+function calendar() {
+  const n = new Date(), m = new Date(n.getFullYear(), n.getMonth() + off, 1, 12), { done, run } = runs(), lead = (m.getDay() + 6) % 7, len = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  let h = ["M", "T", "W", "T", "F", "S", "S"].map((x) => `<b>${x}</b>`).join("") + "<span></span>".repeat(lead);
+  for (let i = 1; i <= len; i++) {
+    const d = new Date(m.getFullYear(), m.getMonth(), i, 12), k = key(d), col = (lead + i - 1) % 7;
+    let c = "d";
+    if (done.has(k)) c += " log";
+    if (k === today()) c += " now";
+    if (run.has(k)) {
+      c += " run";
+      const p = new Date(d), x = new Date(d);
+      p.setDate(i - 1);
+      x.setDate(i + 1);
+      if (!col || i === 1 || !run.has(key(p))) c += " start";
+      if (col === 6 || i === len || !run.has(key(x))) c += " end";
+    }
+    h += `<span class="${c}" aria-label="${d.toDateString()}${done.has(k) ? ", worked out" : ""}"><i>${done.has(k) && run.has(k) ? "🔥" : ""}</i></span>`;
+  }
+  return `<div class="mh"><button data-m="-1" aria-label="Previous month">‹</button>${m.toLocaleDateString(void 0, { month: "short", year: "numeric" })}<button data-m="1" aria-label="Next month">›</button></div><div class="cal">${h}</div>`;
+}
+function plan() {
+  const t = today(), r = restOn(t), mon = noon(t);
+  mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+  const week = new Set(db.logs.filter((l) => l.date >= key(mon)).map((l) => l.date)).size, goal = 7 - r.length;
+  $("#plan").innerHTML = `<div class="row"><h2>This week</h2><b>${week}/${goal} days</b></div><div class="bar"><i style="width:${Math.min(100, week / goal * 100)}%"></i></div><div class="days">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-id="${d}" class="${r.includes(d) ? "" : "on"}" aria-pressed="${!r.includes(d)}">${DN[d]}</button>`).join("")}</div><small>Filled days are workout days. Blank days are rest days.</small>`;
+}
+function head() {
+  plan();
+  const now = new Date(), end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), left = end - now, t = today();
+  const logged = db.logs.some((l) => l.date === t), mon = noon(t);
+  mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+  const week = new Set(db.logs.filter((l) => l.date >= key(mon)).map((l) => l.date)).size, goal = 7 - restOn(t).length;
+  $("#streak").innerHTML = `<div class="tiles"><div class="tile streak"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle class="left${!logged && !isRest(t) && left <= 216e5 && streak() ? " risk" : ""}" style="animation-delay:-${Date.now() % 3e3}ms" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${logged || isRest(t) ? 100 : left / 864e5 * 100} 100"/></svg><b>${streak()}</b></div>${!logged && !isRest(t) && left <= 216e5 && streak() ? '<span class="mute">resets at midnight</span>' : ""}</div><div class="tile">${calendar()}</div></div>
+`;
+}
+const exRows = (list, log) => list.map((x, i) => `<div class="ex" data-i="${i}"><div class="top"><button data-a="fold" aria-label="Show or hide sets" aria-expanded="${!x.closed}">${x.closed ? "›" : "⌄"}</button>${x.img ? `<img class="thumb" crossorigin="anonymous" alt="" src="${esc(BASE + "exercises/" + x.img)}">` : ""}<input data-f="name" placeholder="Exercise name" aria-label="Exercise name" value="${esc(x.name)}"></div>
+<div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></div>
+${x.closed ? "" : x.rows.map((t, n) => `<div class="set${log && t.done ? " done" : ""}" data-s="${n}"><b>Set ${n + 1}</b><input data-f="reps" inputmode="numeric" aria-label="Reps" value="${esc(t.reps)}">reps<input data-f="weight" inputmode="decimal" aria-label="Weight" value="${esc(t.weight)}">${db.unit}${log ? `<input type="checkbox" data-f="done" aria-label="Set done"${t.done ? " checked" : ""}>` : ""}</div>`).join("") + (x.rows.length > 1 ? '<span class="hint">Swipe last set to delete</span>' : "") + '<button class="addset" data-a="addset">+ Add Set</button>'}</div>`).join("");
+const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button><button class="link" data-a="cancel">${draft.id && act === "savelog" ? "Close" : "Cancel"}</button></div>`;
+const plain = (l) => l.name.replace(/^\d{4}-\d\d-\d\d(_(Routine: )?)?/, "");
+function recent() {
+  const l = db.logs.slice(-3).reverse();
+  return `<div class="card"><div class="row"><h2>Recent</h2>${l.length ? '<button class="link" data-go="history">View all</button>' : ""}</div>${l.map((w) => `<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row"><b>${noon(w.date).toLocaleDateString(void 0, { weekday: "short", month: "short", day: "numeric" })}</b><small>${w.ex.reduce((n, x) => n + x.rows.length, 0)} sets</small></div><div class="mute">${esc(w.ex.map((x) => x.name).join(", "))}</div></div>`).join("") || '<p class="mute">No workouts logged yet.</p>'}${l.length ? totals() : ""}</div>`;
+}
+function sum(logs) {
+  let sets = 0, reps = 0, w = 0, c = 0;
+  logs.forEach((l) => l.ex.forEach((x) => x.rows.forEach((t) => {
+    sets++;
+    reps += Number(t.reps) || 0;
+    const n = Number(weight(x, t.weight));
+    if (n > 0) {
+      w += n;
+      c++;
+    }
+  })));
+  return { sets, reps, avg: c ? Math.round(w / c * 10) / 10 : 0 };
+}
+function totals() {
+  const from = noon(today());
+  from.setDate(from.getDate() - 6);
+  const t = sum(db.logs.filter((l) => l.date >= key(from) && l.date <= today()));
+  return `<div class="stats"><small style="grid-column:1/-1">Past 7 days</small><div><b>${t.sets}</b><small>sets</small></div><div><b>${t.reps}</b><small>reps</small></div><div><b>${t.avg ? t.avg + " " + db.unit : "–"}</b><small>avg weight</small></div></div>`;
+}
+let range = "week";
+function stats() {
+  const now = noon(today()), mon = new Date(now);
+  mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+  const count = { week: 8, month: 12, year: 5 }[range];
+  const start = (i) => {
+    const b = i - count + 1;
+    return range === "week" ? new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 7 * b, 12) : range === "month" ? new Date(now.getFullYear(), now.getMonth() + b, 1, 12) : new Date(now.getFullYear() + b, 0, 1, 12);
+  };
+  const data = Array.from({ length: count }, (_, i) => {
+    const d = start(i), a = key(d), z = key(start(i + 1));
+    return { label: range === "week" ? d.getMonth() + 1 + "/" + d.getDate() : range === "month" ? d.toLocaleDateString(void 0, { month: "narrow" }) : String(d.getFullYear()), ...sum(db.logs.filter((l) => l.date >= a && l.date < z)) };
+  });
+  const chart = (title, f) => {
+    const max = Math.max(1, ...data.map((d) => d[f]));
+    return `<div class="card"><h2>${title}</h2><div class="chart">${data.map((d) => `<div aria-label="${d.label}: ${d[f]}"><small>${d[f] || ""}</small><i style="height:${d[f] / max * 100}px"></i><small>${d.label}</small></div>`).join("")}</div></div>`;
+  };
+  return `<div class="tabs" style="grid-template-columns:repeat(3,1fr)">${[["week", "Weekly"], ["month", "Monthly"], ["year", "Yearly"]].map(([v, n]) => `<button data-range="${v}"${v === range ? ' aria-current="page"' : ""}>${n}</button>`).join("")}</div>` + chart("Avg weight (" + db.unit + ")", "avg") + chart("Reps", "reps") + chart("Sets", "sets");
+}
+function saveLog() {
+  const ex = draft.ex.filter((x) => x.name.trim()).map(({ closed, ...x }) => ({ ...x, unit: db.unit, rows: x.rows.map((t) => ({ ...t })) }));
+  if (!ex.length) return false;
+  const date = draft.date || today();
+  draft.id ||= uid();
+  const log = { id: draft.id, date, name: date + (draft.name ? "_Routine: " + draft.name : ""), ex };
+  db.logs = db.logs.filter((l) => l.id !== log.id);
+  db.logs.push(log);
+  db.logs.sort((a, b) => a.date.localeCompare(b.date));
+  save();
+  head();
+  return true;
+}
+function upNext() {
+  const rs = db.routines;
+  if (!rs.length) return "";
+  const d = noon(today());
+  if (db.logs.some((l) => l.date === today())) d.setDate(d.getDate() + 1);
+  const free = rs.filter((r2) => !r2.days?.length), names = free.map((r2) => r2.name.trim()), last = [...db.logs].reverse().find((l) => names.includes(plain(l)));
+  let r;
+  for (let i = 0; i < 14 && !r; i++) {
+    r = rs.find((x) => x.days?.includes(d.getDay()));
+    if (!r && !isRest(key(d)) && free.length) r = free[last ? (names.indexOf(plain(last)) + 1) % free.length : 0];
+    if (!r) d.setDate(d.getDate() + 1);
+  }
+  if (!r) return "";
+  const tm = noon(today());
+  tm.setDate(tm.getDate() + 1);
+  const when = key(d) === today() ? "Today" : key(d) === key(tm) ? "Tomorrow" : d.toLocaleDateString(void 0, { weekday: "long" });
+  return `<div class="card"><div class="row"><h2>Up next</h2><b>${when}</b></div><h2>${esc(r.name)}</h2>${r.ex.map((x) => `<div class="mute">${esc(x.name)}: ${x.rows.length} sets</div>`).join("")}${when === "Today" ? `<button class="main" data-a="start" data-id="${r.id}">Start workout</button>` : ""}</div>`;
+}
+const views = {
+  today: () => upNext() + recent(),
+  log: () => draft ? editor("Log workout", "Save and close", "savelog") : `<div class="card"><h2>Log a workout</h2>${db.routines.map((r) => `<button class="main" data-a="start" data-id="${r.id}">${esc(r.name)}</button>`).join("")}<button class="main" data-a="start">Blank workout</button></div>`,
+  routines: () => draft ? editor("Routine", "Save routine", "saveroutine") : `<div class="card"><h2>Routines</h2>${db.routines.map((r) => `<div class="row"><span>${esc(r.name)} <small>${r.ex.length} exercises</small></span><span><button class="link" data-a="edit" data-id="${r.id}">Edit</button><button class="link" data-a="delr" data-id="${r.id}">Delete</button></span></div>`).join("") || '<p class="mute">No routines yet. Make your first one.</p>'}<button class="main" data-a="new">New routine</button></div>`,
+  history: () => [...db.logs].reverse().map((l) => `<div class="card"><div class="row"><h2>${esc(l.name)}</h2><small>${noon(l.date).toLocaleDateString()}</small></div>${l.ex.map((x) => `<div><b>${esc(x.name)}</b>${x.rows.map((t, n) => `<div class="mute">Set ${n + 1}: ${esc(t.reps)} reps${t.weight ? " × " + esc(weight(x, t.weight)) + " " + db.unit : ""}${t.done ? " ✓" : ""}</div>`).join("")}</div>`).join("")}<button class="link" data-a="editlog" data-id="${l.id}">Edit</button><button class="link" data-a="dell" data-id="${l.id}">Delete</button></div>`).join("") || '<div class="card">No workouts logged yet.</div>',
+  backup: () => `<div class="card"><h2>Backup</h2><p class="mute">Save a copy to your phone or computer. Clearing website data erases what's stored here.</p><button class="main" data-a="export">Export XML</button><p>Import a backup (replaces current data)</p><input type="file" id="file" accept=".xml,text/xml"></div>`
+};
+views.exercises = library;
+views.equipment = gear;
+views.stats = stats;
+views.units = units;
+const SUB = ["units", "equipment", "backup"], cap = (v) => v === "today" ? "Home" : v === "units" ? "Units" : v[0].toUpperCase() + v.slice(1);
+views.settings = () => `<div class="card"><h2>Settings</h2>${SUB.map((v) => `<button class="item" data-go="${v}">${cap(v)}</button>`).join("")}</div>`;
+function render() {
+  head();
+  $("#home").hidden = view !== "today" || picking;
+  const tabs = view === "log" || view === "history" ? `<div class="tabs">${[["log", "New workout"], ["history", "Logbook"]].map(([v, n]) => `<button data-go="${v}"${v === view ? ' aria-current="page"' : ""}>${n}</button>`).join("")}</div>` : "";
+  $("#view").innerHTML = picking ? library() : tabs + (SUB.includes(view) ? '<button class="link" data-go="settings">‹ Settings</button>' : "") + views[view]();
+}
+function drawer(open) {
+  $("#nav").classList.toggle("open", open);
+  $("#shade").classList.toggle("open", open);
+  $("#menu").setAttribute("aria-expanded", open);
+}
+function go(v) {
+  const stay = ["log", "history"];
+  if (!(stay.includes(v) && stay.includes(view))) draft = null;
+  view = v;
+  picking = false;
+  drawer(false);
+  scrollTo(0, 0);
+  $("#nav").innerHTML = ["today", "log", "routines", "exercises", "stats", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
+  render();
+}
+$("#streak").onclick = (e) => {
+  const v = e.target.dataset.m;
+  if (v) {
+    off += +v;
+    head();
+  }
+};
+$("#plan").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = +b.dataset.id, s = new Set(restOn(today()));
+  s.has(d) ? s.delete(d) : s.add(d);
+  s.size > 6 ? say("Keep at least one workout day.") : setRest([...s]);
+};
+$("#menu").onclick = () => drawer(true);
+$("#shade").onclick = () => drawer(false);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") drawer(false);
+});
+$("#nav").onclick = (e) => {
+  const v = e.target.dataset.v;
+  if (v) go(v);
+};
+function setRest(rest) {
+  const t = today();
+  if (!db.schedules.length) db.schedules.push({ from: t, rest });
+  db.schedules = db.schedules.filter((s) => s.from !== t);
+  db.schedules.push({ from: t, rest });
+  save();
+  render();
+}
+const blank = () => ({ name: "", rows: [1, 2, 3].map(() => ({ reps: "10", weight: "", done: false })) });
+$("#view").oninput = (e) => {
+  const t = e.target, f = t.dataset.f;
+  if (t.id === "q") {
+    q = t.value;
+    limit = 20;
+    $("#results").innerHTML = results();
+    return;
+  }
+  if (t.id === "dname") draft.name = t.value;
+  if (!f) return;
+  const x = draft.ex[t.closest(".ex").dataset.i], row = t.closest(".set");
+  if (!row) x[f] = t.value;
+  else if (f === "done") {
+    x.rows[row.dataset.s].done = t.checked;
+    row.classList.toggle("done", t.checked);
+    if (t.checked && view === "log" && saveLog()) say("Progress saved");
+  } else x.rows[row.dataset.s][f] = t.value;
+};
+let swipe = null;
+$("#view").onpointerdown = (e) => {
+  const row = e.target.closest(".set");
+  swipe = row && e.target.tagName !== "INPUT" && draft && +row.dataset.s === draft.ex[row.closest(".ex").dataset.i].rows.length - 1 && row.dataset.s > 0 ? { row, x: e.clientX } : null;
+};
+$("#view").onpointermove = (e) => {
+  if (swipe) swipe.row.style.transform = `translateX(${Math.min(0, e.clientX - swipe.x)}px)`;
+};
+$("#view").onpointerup = (e) => {
+  if (!swipe) return;
+  const { row, x } = swipe;
+  swipe = null;
+  if (e.clientX - x < -80) {
+    draft.ex[row.closest(".ex").dataset.i].rows.pop();
+    render();
+  } else row.style.transform = "";
+};
+$("#view").onpointercancel = () => {
+  if (swipe) swipe.row.style.transform = "";
+  swipe = null;
+};
+$("#view").onclick = (e) => {
+  if (e.target.dataset.range) {
+    range = e.target.dataset.range;
+    return render();
+  }
+  if (e.target.dataset.go) return go(e.target.dataset.go);
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id, r = db.routines.find((r2) => r2.id === id);
+  if ((a === "delr" || a === "dell") && !b.dataset.sure) {
+    b.dataset.sure = 1;
+    b.textContent = "Tap again to delete";
+    return;
+  }
+  if (a === "browse") {
+    picking = true;
+    limit = 20;
+    render();
+    return scrollTo(0, 0);
+  }
+  if (a === "back") picking = false;
+  if (a === "retry") libError = false;
+  if (a === "more") {
+    limit += 20;
+    return $("#results").innerHTML = results();
+  }
+  if (a === "pick") {
+    const x = lib.find((x2) => x2.id === id);
+    draft.ex = draft.ex.filter((e2) => e2.name.trim());
+    draft.ex.push({ ...blank(), name: x.name, img: x.images[0] || "", muscle: x.primaryMuscles.join(", "), equipment: x.equipment || "" });
+    picking = false;
+    render();
+    say("Added " + x.name);
+    $("#view").querySelectorAll?.(".ex")[draft.ex.length - 1]?.scrollIntoView();
+    return;
+  }
+  if (a === "start" && view !== "log") go("log");
+  if (a === "new") draft = { name: "", ex: [blank()] };
+  if (a === "start" || a === "edit") draft = r ? { ...structuredClone(r), ex: r.ex.map(inUnit) } : { name: "", ex: [blank()] };
+  if (a === "start") {
+    delete draft.id;
+    delete draft.days;
+    draft.date = today();
+  }
+  if (a === "fold" || a === "addset") {
+    const x = draft.ex[b.closest(".ex").dataset.i];
+    if (a === "fold") x.closed = !x.closed;
+    else x.rows.push({ ...x.rows.at(-1) || { reps: "10", weight: "" }, done: false });
+  }
+  if (a === "addx") draft.ex.push(blank());
+  if (a === "delx") draft.ex.splice(b.closest(".ex").dataset.i, 1);
+  if (a === "cancel") {
+    draft = null;
+    picking = false;
+  }
+  if (a === "progress" || a === "savelog") {
+    if (!saveLog()) return say("Add at least one exercise.");
+    say("Saved");
+    if (a === "savelog") {
+      draft = null;
+      return go("today");
+    }
+  }
+  if (a === "saveroutine") {
+    const d = { id: draft.id || uid(), name: draft.name.trim(), days: draft.days || [], ex: draft.ex.filter((x) => x.name.trim()).map(({ closed, ...x }) => ({ ...x, unit: db.unit })) };
+    if (!d.name || !d.ex.length) return say("Add a workout name and at least one exercise.");
+    db.routines.forEach((r2) => {
+      if (r2.id !== d.id && r2.days) r2.days = r2.days.filter((n) => !d.days.includes(n));
+    });
+    const i = db.routines.findIndex((r2) => r2.id === d.id);
+    i < 0 ? db.routines.push(d) : db.routines[i] = d;
+    draft = null;
+    save();
+    say("Saved");
+  }
+  if (a === "pin") {
+    const n = +id;
+    draft.days = draft.days?.includes(n) ? draft.days.filter((x) => x !== n) : [...draft.days || [], n];
+  }
+  if (a === "editlog") {
+    const l = db.logs.find((l2) => l2.id === id);
+    draft = { id: l.id, date: l.date, name: l.name === l.date ? "" : plain(l), ex: l.ex.map((x) => ({ ...x, unit: db.unit, rows: x.rows.map((t) => ({ ...t, weight: weight(x, t.weight) })) })) };
+    view = "history";
+    return go("log");
+  }
+  if (a === "dell" && draft?.id === id) draft = null;
+  if (a === "delr") {
+    db.routines = db.routines.filter((x) => x.id !== id);
+    save();
+  }
+  if (a === "dell") {
+    db.logs = db.logs.filter((x) => x.id !== id);
+    save();
+  }
+  if (a === "export") return exportXML();
+  render();
+};
+$("#view").onchange = (e) => {
+  const t = e.target;
+  if (t.id === "ldate") {
+    draft.date = t.value && t.value < today() ? t.value : today();
+    return render();
+  }
+  if (["muscle", "mine", "gearf"].includes(t.id)) {
+    if (t.id === "mine") mine = t.checked;
+    else if (t.id === "gearf") {
+      gearF = t.value;
+      if (gearF) {
+        mine = false;
+        $("#mine").checked = false;
+      }
+    } else muscle = t.value;
+    limit = 20;
+    $("#results").innerHTML = results();
+  }
+  if (t.name === "unit") {
+    db.unit = t.value;
+    [...db.routines, ...db.logs].forEach((w) => w.ex.forEach((x) => x.unit ||= t.value));
+    save();
+  }
+  if (t.dataset.eq) {
+    db.equipment = db.equipment.filter((n) => n !== t.dataset.eq);
+    if (t.checked) db.equipment.push(t.dataset.eq);
+    save();
+  }
+  if (e.target.id === "file" && e.target.files[0]) importXML(e.target.files[0]);
+};
+function toXML() {
+  const doc = document.implementation.createDocument(null, "reps");
+  const add = (p, tag, attrs) => {
+    const n = doc.createElement(tag);
+    for (const k in attrs) n.setAttribute(k, String(attrs[k]).replace(/[\x00-\x1f]/g, " "));
+    p.appendChild(n);
+    return n;
+  };
+  for (const [tag, list] of [["routine", db.routines], ["log", db.logs]]) for (const w of list) {
+    const n = add(doc.documentElement, tag, { id: w.id, name: w.name, ...w.date && { date: w.date }, ...w.days?.length && { days: w.days.join(",") } });
+    w.ex.forEach(({ rows, ...x }) => {
+      const m = add(n, "exercise", x);
+      rows.forEach((t) => add(m, "set", t));
+    });
+  }
+  db.schedules.forEach((s) => add(doc.documentElement, "schedule", { from: s.from, rest: s.rest.join(",") }));
+  db.equipment.forEach((name) => add(doc.documentElement, "equipment", { name }));
+  if (db.unit) doc.documentElement.setAttribute("unit", db.unit);
+  return new XMLSerializer().serializeToString(doc);
+}
+async function exportXML() {
+  const file = new File([toXML()], `reps-backup-${today()}.xml`, { type: "text/xml" });
+  if (matchMedia("(pointer:coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5e3);
+}
+async function importXML(f) {
+  const doc = new DOMParser().parseFromString(await f.text(), "text/xml");
+  if (doc.querySelector("parsererror") || doc.documentElement.tagName !== "reps") return say("That file is not a Reps backup.");
+  const all = (t) => [...doc.getElementsByTagName(t)], g = (n, a) => n.getAttribute(a) || "";
+  const work = (n) => ({ id: g(n, "id") || uid(), name: g(n, "name"), ex: [...n.children].map((x) => ({ name: g(x, "name"), muscle: g(x, "muscle"), equipment: g(x, "equipment"), ...x.children.length ? { rows: [...x.children].map((t) => ({ reps: g(t, "reps"), weight: g(t, "weight"), done: g(t, "done") === "true" })) } : { sets: g(x, "sets"), reps: g(x, "reps"), weight: g(x, "weight") }, img: g(x, "img"), ...["kg", "lb"].includes(g(x, "unit")) && { unit: g(x, "unit") } })) });
+  const u = g(doc.documentElement, "unit"), next = {
+    ...["kg", "lb"].includes(u) && { unit: u },
+    equipment: all("equipment").map((n) => g(n, "name")),
+    routines: all("routine").map((n) => ({ ...work(n), days: g(n, "days").split(",").filter(Boolean).map(Number) })),
+    logs: all("log").map((n) => ({ ...work(n), date: g(n, "date") })).filter((l) => /^\d{4}-\d\d-\d\d$/.test(l.date)).sort((a, b) => a.date.localeCompare(b.date)),
+    schedules: all("schedule").map((n) => ({ from: g(n, "from"), rest: g(n, "rest").split(",").filter(Boolean).map(Number) }))
+  };
+  [...next.routines, ...next.logs].forEach((w) => w.id = w.id.replace(/\W/g, ""));
+  db = next;
+  metricDefault();
+  canSave = true;
+  draft = null;
+  save();
+  render();
+  say("Backup imported");
+}
+function clock() {
+  const n = new Date();
+  $("#dow").textContent = n.toLocaleDateString(void 0, { weekday: "long" });
+  $("#date").textContent = n.toLocaleDateString(void 0, { month: "long", day: "numeric", year: "numeric" });
+  $("#time").textContent = n.toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
+}
+clock();
+setInterval(clock, 1e3);
+document.addEventListener("visibilitychange", clock);
+function tick() {
+  if (today() !== seen) {
+    seen = today();
+    render();
+  } else head();
+}
+setInterval(tick, 3e4);
+document.addEventListener("visibilitychange", tick);
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
+document.addEventListener("click", (e) => {
+  const i = e.target;
+  if (i.matches?.(".thumb,.pics img")) {
+    $("#lb img").src = i.src;
+    $("#lb").hidden = false;
+  } else if (i.closest?.("#lb")) $("#lb").hidden = true;
+});
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+go("today");
