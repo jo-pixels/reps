@@ -172,7 +172,7 @@ const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act ==
 const plain = (l) => l.name.replace(/^\d{4}-\d\d-\d\d(_(Routine: )?)?/, "");
 function recent() {
   const l = db.logs.slice(-3).reverse();
-  return `<div class="card"><div class="row"><h2>Recent</h2>${l.length ? '<button class="link" data-go="history">View all</button>' : ""}</div>${l.map((w) => `<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row"><b>${noon(w.date).toLocaleDateString(void 0, { weekday: "short", month: "short", day: "numeric" })}${w.name.includes("_Routine: ") ? " · " + esc(plain(w)) : ""}</b><small>${w.ex.reduce((n, x) => n + x.rows.length, 0)} sets</small></div><div class="mute">${esc(w.ex.map((x) => x.name).join(", "))}</div></div>`).join("") || '<p class="mute">No workouts logged yet.</p>'}${l.length ? totals() : ""}</div>`;
+  return `<div class="card"><div class="row"><h2>Recent</h2>${l.length ? '<button class="link" data-go="history">View all</button>' : ""}</div>${l.map((w) => `<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row"><b>${noon(w.date).toLocaleDateString(void 0, { weekday: "short", month: "short", day: "numeric" })}${w.name.includes("_Routine: ") ? " · " + esc(plain(w)) : ""}</b><small>${w.ex.reduce((n, x) => n + x.rows.length, 0)} sets</small></div><div class="mute">${esc(w.ex.map((x) => x.name).join(", "))}</div></div>`).join("") || '<p class="mute">No workouts logged yet.</p>'}</div>`;
 }
 function sum(logs) {
   let sets = 0, reps = 0, w = 0, c = 0;
@@ -269,14 +269,23 @@ function drawer(open) {
   $("#shade").classList.toggle("open", open);
   $("#menu").setAttribute("aria-expanded", open);
 }
+let parked = null;
 function go(v) {
   const stay = ["log", "history"];
-  if (!(stay.includes(v) && stay.includes(view))) draft = null;
+  if (!(stay.includes(v) && stay.includes(view))) {
+    if (draft?.date) parked = draft;
+    draft = null;
+  }
+  if (stay.includes(v) && !draft && parked) {
+    draft = parked;
+    parked = null;
+  }
   view = v;
   picking = false;
   drawer(false);
   scrollTo(0, 0);
-  $("#nav").innerHTML = ["today", "log", "routines", "exercises", "stats", "measurements", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
+  $("#nav").innerHTML = ["exercises", "measurements", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
+  $("#tabbar").innerHTML = ["today", "log", "routines", "stats"].map((n) => `<button data-v="${n}"${n === v || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
   render();
 }
 $("#streak").onclick = (e) => {
@@ -561,6 +570,7 @@ async function importXML(f) {
   next.body = [...doc.getElementsByTagName("body")].map(attrs);
   if (profile) next.profile = attrs(profile);
   db = next;
+  parked = null;
   if (REST.some(([v]) => String(v) === rest)) db.rest = Number(rest);
   if (awake) db.awake = awake === "true";
   db.since = db.lastExport = today();
@@ -832,5 +842,57 @@ $("#view").addEventListener("click", (e) => {
   limit = 20;
   render();
 });
+
+function latestRecord() {
+  const best = {};
+  let last = null;
+  db.logs.forEach((l) => l.ex.forEach((x) => {
+    const top = Math.max(0, ...x.rows.map((t) => Number(weight(x, t.weight)) || 0));
+    if (top > (best[x.name] ? Number(weight(best[x.name], best[x.name].top)) : 0)) {
+      best[x.name] = { unit: x.unit, top };
+      best[x.name].unit = db.unit;
+      last = { name: x.name, top, date: l.date };
+    }
+  }));
+  return last ? `<div class="card"><div class="row"><h2>Latest record</h2><small>${esc(last.date)}</small></div>${esc(last.name)}: <b>${last.top} ${db.unit}</b></div>` : "";
+}
+function bodyCard() {
+  const list = db.body || [], a = list.at(-1), b = list.at(-2);
+  if (!a || db.hideBody) return "";
+  const line = (name, now, before, unit) => `<div>${name}: <b>${now} ${unit}</b>${before ? ` <span class="mute">(${now - before > 0 ? "+" : ""}${Math.round((now - before) * 10) / 10})</span>` : ""}</div>`;
+  return `<div class="card"><div class="row"><h2>Body</h2><button class="link" data-go="measurements">View</button></div>${line("Weight", toShow(a.weight, 0.45359237), b && toShow(b.weight, 0.45359237), db.unit)}${fatOf(a) ? line("Body fat", fatOf(a), b && fatOf(b), "%") : ""}</div>`;
+}
+views.today = () => `<div class="card">${totals()}</div>` + recent() + latestRecord() + bodyCard();
+
+const measureView = views.measurements;
+views.measurements = () => measureView() + `<label class="chip"><input type="checkbox" id="showbody"${db.hideBody ? "" : " checked"}>Show body summary on Home</label>`;
+$("#view").addEventListener("change", (e) => {
+  if (e.target.id === "showbody") {
+    db.hideBody = !e.target.checked;
+    save();
+  }
+});
+
+function resumeCard() {
+  return `<div class="card"><h2>Workout in progress</h2><p class="mute">${esc(parked.name || "Blank workout")}</p><button class="main" data-go="log">Resume workout</button></div>`;
+}
+const pageRender = render;
+render = function() {
+  pageRender();
+  $("#top").innerHTML = view === "today" ? bodyNudge() + backupNudge() + (parked ? resumeCard() : upNext()) : "";
+};
+$("#top").onclick = (e) => {
+  const t = e.target;
+  if (t.id === "later" || t.id === "blater") {
+    db[t.id === "later" ? "snooze" : "bodySnooze"] = today();
+    save();
+    return render();
+  }
+  $("#view").onclick(e);
+};
+$("#tabbar").onclick = (e) => {
+  if (e.target.dataset.v) go(e.target.dataset.v);
+};
+$("#logo").onclick = () => go("today");
 
 go("today");

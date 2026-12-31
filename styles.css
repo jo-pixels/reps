@@ -625,3 +625,49 @@ input[type=date]::-webkit-date-and-time-value {
   color: var(--mute);
 }
 textarea{font:inherit;font-size:16px;width:100%;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}summary{padding:6px 0;cursor:pointer}
+.logo {
+  border: 0;
+  padding: 0;
+  background: none;
+  display: block;
+  line-height: 1.1;
+}
+.when {
+  font-size: 13px;
+}
+.card > .stats {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+#tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 11;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px);
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+#tabbar button {
+  border: 0;
+  padding: 12px 0;
+  font-size: 14px;
+}
+#tabbar [aria-current] {
+  background: var(--fill);
+  color: var(--card);
+}
+.wrap {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 100px);
+}
+#msg {
+  bottom: calc(env(safe-area-inset-bottom) + 76px);
+}
+#timer {
+  bottom: calc(env(safe-area-inset-bottom) + 76px);
+}

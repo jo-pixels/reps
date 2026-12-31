@@ -4,8 +4,15 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 
 ## Features
 
+### Navigation
+- Bottom bar: Home, Log, Routines and Stats
+- Menu: Exercises, Measurements and Settings
+- Tap the logo to go Home
+
 ### Home
-- Day, date and time
+- Day, date and time under the logo
+- Resume a workout in progress
+- Latest record and body summary
 - “This week” progress bar that turns gold when you reach your planned number of days
 - Tap weekdays to set workout days and rest days
 - Streak ring with your best streak

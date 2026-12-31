@@ -14,20 +14,18 @@
 <body>
 <div class="wrap">
 <header>
-<span class="logo">reps</span>
+<div><button class="logo" id="logo" aria-label="Go to Home">reps</button>
+<div class="mute when"><span id="dow"></span>, <span id="date"></span> · <span id="time"></span></div></div>
 <button class="link" id="menu" aria-label="Open menu" aria-expanded="false">☰</button></header>
 <div id="shade"></div>
 <nav id="nav" aria-label="Menu"></nav>
 <div id="home">
-<section class="card row" aria-label="Date and time">
-<div>
-<h2 id="dow" style="margin:0"></h2>
-<span class="mute" id="date"></span></div>
-<b id="time" style="font-size:28px;font-variant-numeric:tabular-nums"></b></section>
-<section class="card" id="plan"></section>
-<section id="streak"></section></div>
+<div id="top"></div>
+<section id="streak"></section>
+<section class="card" id="plan"></section></div>
 <main id="view"></main>
 <p id="msg" role="status"></p></div>
+<div id="tabbar" role="navigation" aria-label="Main"></div>
 <div id="lb" hidden role="dialog" aria-label="Exercise picture. Tap to close">
 <img alt=""></div>
 <script src="app.js"></script></body></html>
