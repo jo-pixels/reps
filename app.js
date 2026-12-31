@@ -55,18 +55,29 @@ const inUnit = (x) => ({ ...x, rows: x.rows.map((t) => ({ ...t, weight: weight(x
 function units() {
   return `<div class="card"><h2>Weight units</h2><label class="chip"><input type="radio" name="unit" value="kg"${db.unit === "kg" ? " checked" : ""}>Metric (kg)</label><label class="chip"><input type="radio" name="unit" value="lb"${db.unit === "lb" ? " checked" : ""}>Imperial (lb)</label><p class="mute">Metric is the default. Switching converts your saved weights.</p></div>`;
 }
+let level = "", filtersOpen = false;
 function results() {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean), hits = (x) => terms.filter((t) => x.name.toLowerCase().includes(t)).length;
-  const list = lib.filter((x) => (!mine || x.equipment === "body only" || db.equipment.includes(eq(x))) && (!muscle || x.primaryMuscles.includes(muscle)) && (!gearF || eq(x) === gearF) && (!terms.length || hits(x))).sort((a, b) => hits(b) - hits(a));
-  return `<p class="mute">${list.length} exercises</p>` + list.slice(0, limit).map((x) => `<div class="card"><h2>${esc(x.name)}</h2><div class="pics">${x.images.slice(0, 2).map(pic).join("")}</div><small>${esc(eq(x))}, ${esc(x.primaryMuscles.join(", "))}</small><details><summary>How to do it</summary><ol>${x.instructions.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></details>${picking ? `<button class="main" data-a="pick" data-id="${esc(x.id)}">Add to workout</button>` : ""}</div>`).join("") + (list.length > limit ? '<button class="main" data-a="more">Show more</button>' : "");
+  const base = lib.filter((x) => (!mine || x.equipment === "body only" || db.equipment.includes(eq(x))) && (!gearF || eq(x) === gearF) && (!level || x.level === level) && (!terms.length || hits(x))).sort((a, b) => hits(b) - hits(a));
+  const main = base.filter((x) => !muscle || x.primaryMuscles.includes(muscle));
+  const also = muscle ? base.filter((x) => !x.primaryMuscles.includes(muscle) && x.secondaryMuscles?.includes(muscle)) : [];
+  const list = [...main, ...also];
+  const card = (x) => `<div class="card"><h2>${esc(x.name)}</h2><div class="pics">${x.images.slice(0, 2).map(pic).join("")}</div><small>${esc([eq(x), x.primaryMuscles.join(", "), x.level].filter(Boolean).join(" · "))}</small>
+<details><summary>How to do it</summary><ol>${x.instructions.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></details>
+${x.secondaryMuscles?.length ? `<details><summary>Secondary muscles</summary><p>${esc(x.secondaryMuscles.join(", "))}</p></details>` : ""}
+${picking ? `<button class="main" data-a="pick" data-id="${esc(x.id)}">Add to workout</button>` : ""}</div>`;
+  return `<p class="mute">${list.length} exercises</p>` + list.slice(0, limit).map((x, i) => (also.length && i === main.length ? `<h2>Also works ${esc(muscle)}</h2>` : "") + card(x)).join("") + (list.length > limit ? '<button class="main" data-a="more">Show more</button>' : "");
 }
 function library() {
+  const back = picking ? '<button data-a="back">Back to workout</button>' : "";
   if (!lib) {
     if (!libError) loadLib();
-    return `<div class="card">${picking ? '<button data-a="back">Back to workout</button>' : ""}${wait()}</div>`;
+    return `<div class="card">${back}${wait()}</div>`;
   }
-  const ms = [...new Set(lib.flatMap((x) => x.primaryMuscles))].sort();
-  return `<div class="card">${picking ? '<button data-a="back">Back to workout</button>' : "<small>To add exercises, open a routine or log and tap Browse exercises.</small>"}<input id="q" type="search" placeholder="Search exercises" value="${esc(q)}"><select id="muscle" aria-label="Muscle"><option value="">All muscles</option>${ms.map((m) => `<option${m === muscle ? " selected" : ""}>${esc(m)}</option>`).join("")}</select><select id="gearf" aria-label="Equipment type"><option value="">All equipment types</option>${[...new Set(lib.map(eq))].sort().map((n) => `<option${n === gearF ? " selected" : ""}>${esc(n)}</option>`).join("")}</select><label class="chip"><input type="checkbox" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label></div><div id="results">${results()}</div>`;
+  const select = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${[...new Set(values)].filter(Boolean).map((v) => `<option${v === current ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+  return `<div class="card">${back || "<small>To add exercises, open a routine or log and tap Browse exercises.</small>"}<input id="q" type="search" placeholder="Search exercises" value="${esc(q)}">
+<details id="filters"${filtersOpen ? " open" : ""}><summary>Filters</summary>${select("muscle", "All muscles", lib.flatMap((x) => x.primaryMuscles).sort(), muscle)}${select("gearf", "All equipment types", lib.map(eq).sort(), gearF)}${select("level", "All levels", ["beginner", "intermediate", "expert"], level)}
+<label class="chip"><input type="checkbox" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label></details></div><div id="results">${results()}</div>`;
 }
 function gear() {
   if (!lib) {
@@ -157,11 +168,11 @@ function head() {
 const exRows = (list, log) => list.map((x, i) => `<div class="ex" data-i="${i}"><div class="top"><button data-a="fold" aria-label="Show or hide sets" aria-expanded="${!x.closed}">${x.closed ? "›" : "⌄"}</button>${x.img ? `<img class="thumb" crossorigin="anonymous" alt="" src="${esc(BASE + "exercises/" + x.img)}">` : ""}<input data-f="name" placeholder="Exercise name" aria-label="Exercise name" value="${esc(x.name)}"></div>
 <div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><span><button class="trash" data-a="up" aria-label="Move exercise up">↑</button><button class="trash" data-a="down" aria-label="Move exercise down">↓</button><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></span></div>
 ${x.closed ? "" : x.rows.map((t, n) => `<div class="set${log && t.done ? " done" : ""}" data-s="${n}"><b>Set ${n + 1}</b><input data-f="reps" inputmode="numeric" aria-label="Reps" value="${esc(t.reps)}">reps<input data-f="weight" inputmode="decimal" aria-label="Weight" value="${esc(t.weight)}">${db.unit}${log ? `<input type="checkbox" data-f="done" aria-label="Set done"${t.done ? " checked" : ""}>` : ""}</div>`).join("") + (x.rows.length > 1 ? '<span class="hint">Swipe last set to delete</span>' : "") + '<button class="addset" data-a="addset">+ Add Set</button>'}</div>`).join("");
-const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button>${draft.id && act === "savelog" ? "" : '<button class="link" data-a="cancel">Cancel</button>'}</div>`;
+const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? `<details${draft.note ? " open" : ""}><summary>+ Add note</summary><textarea id="note" rows="3" aria-label="Workout note">${esc(draft.note || "")}</textarea></details>` : ""}${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button>${draft.id && act === "savelog" ? "" : '<button class="link" data-a="cancel">Cancel</button>'}</div>`;
 const plain = (l) => l.name.replace(/^\d{4}-\d\d-\d\d(_(Routine: )?)?/, "");
 function recent() {
   const l = db.logs.slice(-3).reverse();
-  return `<div class="card"><div class="row"><h2>Recent</h2>${l.length ? '<button class="link" data-go="history">View all</button>' : ""}</div>${l.map((w) => `<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row"><b>${noon(w.date).toLocaleDateString(void 0, { weekday: "short", month: "short", day: "numeric" })}</b><small>${w.ex.reduce((n, x) => n + x.rows.length, 0)} sets</small></div><div class="mute">${esc(w.ex.map((x) => x.name).join(", "))}</div></div>`).join("") || '<p class="mute">No workouts logged yet.</p>'}${l.length ? totals() : ""}</div>`;
+  return `<div class="card"><div class="row"><h2>Recent</h2>${l.length ? '<button class="link" data-go="history">View all</button>' : ""}</div>${l.map((w) => `<div style="border-top:1px solid var(--line);padding:8px 0"><div class="row"><b>${noon(w.date).toLocaleDateString(void 0, { weekday: "short", month: "short", day: "numeric" })}${w.name.includes("_Routine: ") ? " · " + esc(plain(w)) : ""}</b><small>${w.ex.reduce((n, x) => n + x.rows.length, 0)} sets</small></div><div class="mute">${esc(w.ex.map((x) => x.name).join(", "))}</div></div>`).join("") || '<p class="mute">No workouts logged yet.</p>'}${l.length ? totals() : ""}</div>`;
 }
 function sum(logs) {
   let sets = 0, reps = 0, w = 0, c = 0;
@@ -207,7 +218,7 @@ function saveLog() {
   if (!ex.length) return false;
   const date = draft.date || today();
   draft.id ||= uid();
-  const log = { id: draft.id, date, name: date + (draft.name ? "_Routine: " + draft.name : ""), ex };
+  const log = { note: (draft.note || "").trim(), id: draft.id, date, name: date + (draft.name ? "_Routine: " + draft.name : ""), ex };
   db.logs = db.logs.filter((l) => l.id !== log.id);
   db.logs.push(log);
   db.logs.sort((a, b) => a.date.localeCompare(b.date));
@@ -238,7 +249,7 @@ const views = {
   today: () => upNext() + recent(),
   log: () => draft ? editor("Log workout", "Save and close", "savelog") : `<div class="card"><h2>Log a workout</h2>${db.routines.map((r) => `<button class="main" data-a="start" data-id="${r.id}">${esc(r.name)}</button>`).join("")}<button class="main" data-a="start">Blank workout</button></div>`,
   routines: () => draft ? editor("Routine", "Save routine", "saveroutine") : `<div class="card"><h2>Routines</h2>${db.routines.map((r) => `<div class="row"><span>${esc(r.name)} <small>${r.ex.length} exercises</small></span><span><button class="link" data-a="edit" data-id="${r.id}">Edit</button><button class="link" data-a="delr" data-id="${r.id}">Delete</button></span></div>`).join("") || '<p class="mute">No routines yet. Make your first one.</p>'}<button class="main" data-a="new">New routine</button></div>`,
-  history: () => [...db.logs].reverse().map((l) => `<div class="card"><div class="row"><h2>${esc(l.name)}</h2><small>${noon(l.date).toLocaleDateString()}</small></div>${l.ex.map((x) => `<div><b>${esc(x.name)}</b>${x.rows.map((t, n) => `<div class="mute">Set ${n + 1}: ${esc(t.reps)} reps${t.weight ? " × " + esc(weight(x, t.weight)) + " " + db.unit : ""}${t.done ? " ✓" : ""}</div>`).join("")}</div>`).join("")}<button class="link" data-a="editlog" data-id="${l.id}">Edit</button><button class="link" data-a="dell" data-id="${l.id}">Delete</button></div>`).join("") || '<div class="card">No workouts logged yet.</div>',
+  history: () => [...db.logs].reverse().map((l) => `<div class="card"><div class="row"><h2>${esc(l.name)}</h2><small>${noon(l.date).toLocaleDateString()}</small></div>${l.note ? `<p style="white-space:pre-wrap">${esc(l.note)}</p>` : ""}${l.ex.map((x) => `<div><b>${esc(x.name)}</b>${x.rows.map((t, n) => `<div class="mute">Set ${n + 1}: ${esc(t.reps)} reps${t.weight ? " × " + esc(weight(x, t.weight)) + " " + db.unit : ""}${t.done ? " ✓" : ""}</div>`).join("")}</div>`).join("")}<button class="link" data-a="editlog" data-id="${l.id}">Edit</button><button class="link" data-a="dell" data-id="${l.id}">Delete</button></div>`).join("") || '<div class="card">No workouts logged yet.</div>',
   backup: () => `<div class="card"><h2>Backup</h2><p class="mute">Save a copy to your phone or computer. Clearing website data erases what's stored here.</p><button class="main" data-a="export">Export XML</button><p>Import a backup (replaces current data)</p><input type="file" id="file" accept=".xml,text/xml"></div>`
 };
 views.exercises = library;
@@ -265,7 +276,7 @@ function go(v) {
   picking = false;
   drawer(false);
   scrollTo(0, 0);
-  $("#nav").innerHTML = ["today", "log", "routines", "exercises", "stats", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
+  $("#nav").innerHTML = ["today", "log", "routines", "exercises", "stats", "measurements", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
   render();
 }
 $("#streak").onclick = (e) => {
@@ -430,7 +441,8 @@ $("#view").onclick = (e) => {
   }
   if (a === "editlog") {
     const l = db.logs.find((l2) => l2.id === id);
-    draft = { id: l.id, date: l.date, name: l.name === l.date ? "" : plain(l), ex: l.ex.map((x) => ({ ...x, unit: db.unit, rows: x.rows.map((t) => ({ ...t, weight: weight(x, t.weight) })) })) };
+    draft = { id: l.id,
+      note: l.note, date: l.date, name: l.name === l.date ? "" : plain(l), ex: l.ex.map((x) => ({ ...x, unit: db.unit, rows: x.rows.map((t) => ({ ...t, weight: weight(x, t.weight) })) })) };
     view = "history";
     return go("log");
   }
@@ -495,7 +507,8 @@ function toXML() {
     return n;
   };
   for (const [tag, list] of [["routine", db.routines], ["log", db.logs]]) for (const w of list) {
-    const n = add(doc.documentElement, tag, { id: w.id, name: w.name, ...w.date && { date: w.date }, ...w.days?.length && { days: w.days.join(",") } });
+    const n = add(doc.documentElement, tag, { id: w.id, name: w.name, ...w.date && { date: w.date },
+        ...w.note && { note: encodeURIComponent(w.note) }, ...w.days?.length && { days: w.days.join(",") } });
     w.ex.forEach(({ rows, ...x }) => {
       const m = add(n, "exercise", x);
       rows.forEach((t) => add(m, "set", t));
@@ -506,6 +519,8 @@ function toXML() {
   if (db.unit) doc.documentElement.setAttribute("unit", db.unit);
   doc.documentElement.setAttribute("rest", restSeconds());
   doc.documentElement.setAttribute("awake", db.awake !== false);
+  if (db.profile) add(doc.documentElement, "profile", db.profile);
+  (db.body || []).forEach((b) => add(doc.documentElement, "body", b));
   return new XMLSerializer().serializeToString(doc);
 }
 async function exportXML() {
@@ -534,13 +549,17 @@ async function importXML(f) {
     ...["kg", "lb"].includes(u) && { unit: u },
     equipment: all("equipment").map((n) => g(n, "name")),
     routines: all("routine").map((n) => ({ ...work(n), days: g(n, "days").split(",").filter(Boolean).map(Number) })),
-    logs: all("log").map((n) => ({ ...work(n), date: g(n, "date") })).filter((l) => /^\d{4}-\d\d-\d\d$/.test(l.date)).sort((a, b) => a.date.localeCompare(b.date)),
+    logs: all("log").map((n) => ({ ...work(n), date: g(n, "date"), note: decodeURIComponent(g(n, "note")) })).filter((l) => /^\d{4}-\d\d-\d\d$/.test(l.date)).sort((a, b) => a.date.localeCompare(b.date)),
     schedules: all("schedule").map((n) => ({ from: g(n, "from"), rest: g(n, "rest").split(",").filter(Boolean).map(Number) }))
   };
   [...next.routines, ...next.logs].forEach((w) => w.id = w.id.replace(/\W/g, ""));
   const rest = g(doc.documentElement, "rest"), awake = g(doc.documentElement, "awake");
-  const hasData = db.logs.length || db.routines.length;
+  const hasData = db.logs.length || db.routines.length || db.body?.length;
   if (hasData && !confirm("Replace the data in this app with this backup?")) return;
+  const attrs = (n) => Object.fromEntries([...n.attributes].map((a) => [a.name, a.name === "date" || a.name === "sex" || a.name === "id" ? a.value.replace(/[^\w-]/g, "") : Number(a.value)]));
+  const profile = doc.getElementsByTagName("profile")[0];
+  next.body = [...doc.getElementsByTagName("body")].map(attrs);
+  if (profile) next.profile = attrs(profile);
   db = next;
   if (REST.some(([v]) => String(v) === rest)) db.rest = Number(rest);
   if (awake) db.awake = awake === "true";
@@ -724,5 +743,82 @@ function autosave() {
 $("#view").addEventListener("change", (e) => {
   if (["name", "reps", "weight"].includes(e.target.dataset.f)) autosave();
 });
+
+$("#view").addEventListener("input", (e) => {
+  if (e.target.id === "note") draft.note = e.target.value;
+});
+$("#view").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.id === "note") autosave();
+  if (t.id === "level") {
+    level = t.value;
+    limit = 20;
+    $("#results").innerHTML = results();
+  }
+  if (t.id === "bs") $("#hipbox").hidden = t.value !== "female";
+});
+$("#view").addEventListener("toggle", (e) => {
+  if (e.target.id === "filters") filtersOpen = e.target.open;
+}, true);
+
+const imperial = () => db.unit === "lb";
+const toShow = (v, factor) => v ? Math.round(v / (imperial() ? factor : 1) * 10) / 10 : "";
+const bmiOf = (b) => db.profile?.height ? Math.round(b.weight / (db.profile.height / 100) ** 2 * 10) / 10 : 0;
+function fatOf(b) {
+  const p = db.profile, inch = (cm) => cm / 2.54;
+  if (!p) return 0;
+  const girth = p.sex === "female" ? b.waist + b.hip - b.neck : b.waist - b.neck;
+  if (!b.neck || !b.waist || girth <= 0 || p.sex === "female" && !b.hip) return 0;
+  const v = p.sex === "female" ? 163.205 * Math.log10(inch(girth)) - 97.684 * Math.log10(inch(p.height)) - 78.387 : 86.01 * Math.log10(inch(girth)) - 70.041 * Math.log10(inch(p.height)) + 36.76;
+  return v > 0 && v < 75 ? Math.round(v * 10) / 10 : 0;
+}
+views.measurements = () => {
+  const list = db.body || [], p = db.profile || {}, last = list.at(-1) || {}, len = imperial() ? "in" : "cm";
+  const field = (id, label, value) => `<label>${label}<input id="${id}" inputmode="decimal" value="${value}"></label>`;
+  const chart = (title, f) => {
+    const data = list.slice(-8).map((b) => ({ date: b.date, v: f(b) })), max = Math.max(1, ...data.map((d) => d.v));
+    return list.length ? `<div class="card"><h2>${title}</h2><div class="chart">${data.map((d) => `<div><small>${d.v || ""}</small><i style="height:${d.v / max * 100}px"></i><small>${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8))}</small></div>`).join("")}</div></div>` : "";
+  };
+  const now = list.length ? `<p>BMI: <b>${bmiOf(last) || "–"}</b><br>Estimated body fat: <b>${fatOf(last) ? fatOf(last) + "%" : "–"}</b></p>` : "";
+  return `<div class="card"><h2>New check-in</h2>${now}
+<label>Formula<select id="bs"><option value="male">Male</option><option value="female"${p.sex === "female" ? " selected" : ""}>Female</option></select></label>
+${field("bh", `Height (${len})`, toShow(p.height, 2.54))}${field("bw", `Weight (${db.unit})`, "")}${field("bn", `Neck (${len}, optional)`, "")}${field("bwa", `Waist (${len}, optional)`, "")}
+<div id="hipbox"${p.sex === "female" ? "" : " hidden"}>${field("bhip", `Hips (${len}, optional)`, "")}</div>
+<details><summary>How to measure</summary><ul><li>Use a soft tape, snug without squeezing the skin. Stand relaxed.</li><li>Height: without shoes.</li><li>Neck: just below the Adam’s apple, tape sloping slightly down at the front.</li><li>Waist: men at the navel, women at the narrowest point. Breathe out normally.</li><li>Hips (women): feet together, at the widest point.</li></ul></details>
+<small>For adults. Body fat is an estimate (US Navy method). BMI can’t tell muscle from fat.</small><button class="main" id="bsave">Save check-in</button></div>
+${chart(`Weight (${db.unit})`, (b) => toShow(b.weight, 0.45359237))}${chart("BMI", bmiOf)}${chart("Body fat (%)", fatOf)}
+${list.slice().reverse().map((b) => `<div class="card row"><span>${esc(b.date)}: ${toShow(b.weight, 0.45359237)} ${db.unit}</span><button class="link" data-body="${esc(b.id)}">Delete</button></div>`).join("")}`;
+};
+$("#view").addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.id === "bsave") {
+    const num = (id, factor) => (Number($("#" + id).value.replace(",", ".")) || 0) * (imperial() ? factor : 1);
+    const height = num("bh", 2.54), weightKg = num("bw", 0.45359237);
+    if (height < 100 || height > 250 || weightKg < 25 || weightKg > 400) return say("Check your height and weight.");
+    db.profile = { height, sex: $("#bs").value };
+    db.body = (db.body || []).filter((b) => b.date !== today());
+    db.body.push({ id: uid(), date: today(), weight: weightKg, neck: num("bn", 2.54), waist: num("bwa", 2.54), hip: num("bhip", 2.54) });
+    save();
+    render();
+    say("Check-in saved");
+  }
+  if (t.dataset.body && confirm("Delete this check-in?")) {
+    db.body = db.body.filter((b) => b.id !== t.dataset.body);
+    save();
+    render();
+  }
+  if (t.id === "blater") {
+    db.bodySnooze = today();
+    save();
+    render();
+  }
+});
+function bodyNudge() {
+  const last = db.body?.at(-1);
+  if (!last || db.bodySnooze === today() || Math.round((noon(today()) - noon(last.date)) / 864e5) < 30) return "";
+  return `<div class="card"><h2>Time for a check-in</h2><p class="mute">It has been 30 days since your last measurements.</p><button class="main" data-go="measurements">Add measurements</button><button class="link" id="blater">Not today</button></div>`;
+}
+const homeView = views.today;
+views.today = () => bodyNudge() + homeView();
 
 go("today");

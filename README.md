@@ -12,6 +12,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 - Flame calendar showing your logged days
 - Up next routine and your three most recent workouts
 - Totals for the past 7 days: sets, reps and average weight
+- A reminder for a new measurement check-in after 30 days
 
 ### Streaks
 - Logging on any day adds to your streak
@@ -25,16 +26,23 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 - Set-by-set reps and weight, with a tick for each completed set
 - Save progress, autosave, and edit past workouts in the Logbook
 - Reorder or remove exercises; swipe the last set left to delete it
+- An optional note on each logged workout
 - Rest timer: off, 30 s, 60 s, 2, 3 or 5 minutes
 - Option to keep the screen awake (on supported devices)
 
 ### Exercise library
 - Search, filter by muscle or equipment, and show only the equipment you own
 - Photos (tap to enlarge) and instructions
+- Filter by level (beginner, intermediate, expert)
+- Muscle filter also lists exercises that work it as a secondary muscle
 
 ### Stats
 - Weekly, monthly and yearly graphs for average weight, reps and sets
 - Personal records for each exercise
+
+### Measurements
+- Weight, BMI and estimated body fat (US Navy method), with progress graphs
+- For adults; the figures are estimates, not medical advice
 
 ### Settings
 - Units (kg or lb)
