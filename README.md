@@ -5,8 +5,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 ## Features
 
 ### Navigation
-- Bottom bar: Home, Log, Routines and Stats
-- Menu: Exercises, Measurements and Settings
+- Slide-out menu for every page
 - Tap the logo to go Home
 
 ### Home

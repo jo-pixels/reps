@@ -284,8 +284,7 @@ function go(v) {
   picking = false;
   drawer(false);
   scrollTo(0, 0);
-  $("#nav").innerHTML = ["exercises", "measurements", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
-  $("#tabbar").innerHTML = ["today", "log", "routines", "stats"].map((n) => `<button data-v="${n}"${n === v || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
+  $("#nav").innerHTML = ["today", "log", "routines", "exercises", "stats", "measurements", "settings"].map((n) => `<button data-v="${n}"${n === v || n === "settings" && SUB.includes(v) || n === "log" && v === "history" ? ' aria-current="page"' : ""}>${cap(n)}</button>`).join("");
   render();
 }
 $("#streak").onclick = (e) => {
@@ -854,15 +853,20 @@ function latestRecord() {
       last = { name: x.name, top, date: l.date };
     }
   }));
-  return last ? `<div class="card"><div class="row"><h2>Latest record</h2><small>${esc(last.date)}</small></div>${esc(last.name)}: <b>${last.top} ${db.unit}</b></div>` : "";
+  return last ? `<div class="tile mini"><small>Latest record</small><b>${last.top} ${db.unit}</b><span>${esc(last.name)}</span><small class="mute">${esc(last.date)}</small></div>` : "";
 }
 function bodyCard() {
   const list = db.body || [], a = list.at(-1), b = list.at(-2);
   if (!a || db.hideBody) return "";
-  const line = (name, now, before, unit) => `<div>${name}: <b>${now} ${unit}</b>${before ? ` <span class="mute">(${now - before > 0 ? "+" : ""}${Math.round((now - before) * 10) / 10})</span>` : ""}</div>`;
-  return `<div class="card"><div class="row"><h2>Body</h2><button class="link" data-go="measurements">View</button></div>${line("Weight", toShow(a.weight, 0.45359237), b && toShow(b.weight, 0.45359237), db.unit)}${fatOf(a) ? line("Body fat", fatOf(a), b && fatOf(b), "%") : ""}</div>`;
+  const change = (now, before) => before ? ` (${now - before > 0 ? "+" : ""}${Math.round((now - before) * 10) / 10})` : "";
+  const weightNow = toShow(a.weight, 0.45359237), fat = fatOf(a);
+  return `<div class="tile mini"><small>Body</small><b>${weightNow} ${db.unit}</b><small class="mute">${change(weightNow, b && toShow(b.weight, 0.45359237))}</small><span>${fat ? "Fat " + fat + "%" + change(fat, b && fatOf(b)) : ""}</span><button class="link" data-go="measurements">View</button></div>`;
 }
-views.today = () => `<div class="card">${totals()}</div>` + recent() + latestRecord() + bodyCard();
+function duo() {
+  const cards = latestRecord() + bodyCard();
+  return cards ? `<div class="tiles">${cards}</div>` : "";
+}
+views.today = () => (parked ? resumeCard() : upNext()) + duo() + recent() + `<div class="card">${totals()}</div>`;
 
 const measureView = views.measurements;
 views.measurements = () => measureView() + `<label class="chip"><input type="checkbox" id="showbody"${db.hideBody ? "" : " checked"}>Show body summary on Home</label>`;
@@ -879,7 +883,7 @@ function resumeCard() {
 const pageRender = render;
 render = function() {
   pageRender();
-  $("#top").innerHTML = view === "today" ? bodyNudge() + backupNudge() + (parked ? resumeCard() : upNext()) : "";
+  $("#top").innerHTML = view === "today" ? bodyNudge() + backupNudge() : "";
 };
 $("#top").onclick = (e) => {
   const t = e.target;
@@ -889,9 +893,6 @@ $("#top").onclick = (e) => {
     return render();
   }
   $("#view").onclick(e);
-};
-$("#tabbar").onclick = (e) => {
-  if (e.target.dataset.v) go(e.target.dataset.v);
 };
 $("#logo").onclick = () => go("today");
 
