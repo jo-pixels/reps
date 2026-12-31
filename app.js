@@ -250,7 +250,7 @@ const views = {
   log: () => draft ? editor("Log workout", "Save and close", "savelog") : `<div class="card"><h2>Log a workout</h2>${db.routines.map((r) => `<button class="main" data-a="start" data-id="${r.id}">${esc(r.name)}</button>`).join("")}<button class="main" data-a="start">Blank workout</button></div>`,
   routines: () => draft ? editor("Routine", "Save routine", "saveroutine") : `<div class="card"><h2>Routines</h2>${db.routines.map((r) => `<div class="row"><span>${esc(r.name)} <small>${r.ex.length} exercises</small></span><span><button class="link" data-a="edit" data-id="${r.id}">Edit</button><button class="link" data-a="delr" data-id="${r.id}">Delete</button></span></div>`).join("") || '<p class="mute">No routines yet. Make your first one.</p>'}<button class="main" data-a="new">New routine</button></div>`,
   history: () => [...db.logs].reverse().map((l) => `<div class="card"><div class="row"><h2>${esc(l.name)}</h2><small>${noon(l.date).toLocaleDateString()}</small></div>${l.note ? `<p style="white-space:pre-wrap">${esc(l.note)}</p>` : ""}${l.ex.map((x) => `<div><b>${esc(x.name)}</b>${x.rows.map((t, n) => `<div class="mute">Set ${n + 1}: ${esc(t.reps)} reps${t.weight ? " × " + esc(weight(x, t.weight)) + " " + db.unit : ""}${t.done ? " ✓" : ""}</div>`).join("")}</div>`).join("")}<button class="link" data-a="editlog" data-id="${l.id}">Edit</button><button class="link" data-a="dell" data-id="${l.id}">Delete</button></div>`).join("") || '<div class="card">No workouts logged yet.</div>',
-  backup: () => `<div class="card"><h2>Backup</h2><p class="mute">Save a copy to your phone or computer. Clearing website data erases what's stored here.</p><button class="main" data-a="export">Export XML</button><p>Import a backup (replaces current data)</p><input type="file" id="file" accept=".xml,text/xml"></div>`
+  backup: () => `<div class="card"><h2>Backup</h2><p class="mute">Save a copy to your phone or computer. Clearing website data erases what's stored here.</p><p>Last exported: <b>${db.exportedOn ? noon(db.exportedOn).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Not exported yet"}</b></p><button class="main" data-a="export">Export XML</button><p>Import a backup (replaces current data)</p><input type="file" id="file" accept=".xml,text/xml"></div>`
 };
 views.exercises = library;
 views.equipment = gear;
@@ -525,6 +525,7 @@ function toXML() {
   doc.documentElement.setAttribute("awake", db.awake !== false);
   doc.documentElement.setAttribute("mine", mine);
   doc.documentElement.setAttribute("hidebody", !!db.hideBody);
+  doc.documentElement.setAttribute("exported", today());
   if (db.profile) add(doc.documentElement, "profile", db.profile);
   (db.body || []).forEach((b) => add(doc.documentElement, "body", b));
   return new XMLSerializer().serializeToString(doc);
@@ -569,6 +570,8 @@ async function importXML(f) {
   const only = g(doc.documentElement, "mine"), hidden = g(doc.documentElement, "hidebody");
   if (only) next.mine = only === "true";
   if (hidden) next.hideBody = hidden === "true";
+  const exportedOn = g(doc.documentElement, "exported");
+  next.exportedOn = /^\d{4}-\d\d-\d\d$/.test(exportedOn) ? exportedOn : db.exportedOn;
   db = next;
   parked = null;
   mine = db.mine ?? true;
@@ -615,8 +618,9 @@ if (!db.since) {
   if (db.logs.length) save();
 }
 function exported() {
-  db.lastExport = today();
+  db.lastExport = db.exportedOn = today();
   save();
+  if (view === "backup") render();
 }
 
 SUB.splice(SUB.indexOf("backup"), 0, "workout");
