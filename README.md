@@ -30,6 +30,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 ### Routines and logging
 - Build routines and optionally pin them to weekdays; unpinned routines rotate
 - Set-by-set reps and weight, with a tick for each completed set
+- “Last time” numbers under each exercise while logging
 - Save progress, autosave, and edit past workouts in the Logbook
 - Reorder or remove exercises; swipe the last set left to delete it
 - An optional note on each logged workout
@@ -44,7 +45,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 - Muscle filter also lists exercises that work it as a secondary muscle
 
 ### Stats
-- Weekly, monthly and yearly graphs for average weight, reps and sets
+- Weekly, monthly and yearly graphs for reps and sets
 - Personal records for each exercise
 
 ### Measurements

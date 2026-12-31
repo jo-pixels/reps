@@ -166,7 +166,7 @@ function head() {
 `;
 }
 const exRows = (list, log) => list.map((x, i) => `<div class="ex" data-i="${i}"><div class="top"><button data-a="fold" aria-label="Show or hide sets" aria-expanded="${!x.closed}">${x.closed ? "›" : "⌄"}</button>${x.img ? `<img class="thumb" crossorigin="anonymous" alt="" src="${esc(BASE + "exercises/" + x.img)}">` : ""}<input data-f="name" placeholder="Exercise name" aria-label="Exercise name" value="${esc(x.name)}"></div>
-<div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><span><button class="trash" data-a="up" aria-label="Move exercise up">↑</button><button class="trash" data-a="down" aria-label="Move exercise down">↓</button><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></span></div>
+<div class="sub"><span class="mute">${esc([x.muscle, x.equipment].filter(Boolean).join(" · "))}</span><span><button class="trash" data-a="up" aria-label="Move exercise up">↑</button><button class="trash" data-a="down" aria-label="Move exercise down">↓</button><button class="trash" data-a="delx" aria-label="Remove exercise">🗑</button></span></div>${log ? lastTime(x) : ""}
 ${x.closed ? "" : x.rows.map((t, n) => `<div class="set${log && t.done ? " done" : ""}" data-s="${n}"><b>Set ${n + 1}</b><input data-f="reps" inputmode="numeric" aria-label="Reps" value="${esc(t.reps)}">reps<input data-f="weight" inputmode="decimal" aria-label="Weight" value="${esc(t.weight)}">${db.unit}${log ? `<input type="checkbox" data-f="done" aria-label="Set done"${t.done ? " checked" : ""}>` : ""}</div>`).join("") + (x.rows.length > 1 ? '<span class="hint">Swipe last set to delete</span>' : "") + '<button class="addset" data-a="addset">+ Add Set</button>'}</div>`).join("");
 const editor = (title, btn, act) => `<div class="card"><h2>${title}</h2>${act === "savelog" ? `<label>Date<input type="date" id="ldate" max="${today()}" value="${draft.date || today()}"></label><p class="mute">${draft.date || today()}${draft.name ? "_Routine: " + esc(draft.name) : ""}</p>` : `<input id="dname" placeholder="Workout name" value="${esc(draft.name)}"><small>Pin to days (optional)</small><div class="pin">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button data-a="pin" data-id="${d}" class="${draft.days?.includes(d) ? "on" : ""}" aria-pressed="${!!draft.days?.includes(d)}">${DN[d]}</button>`).join("")}</div>`}${exRows(draft.ex, act === "savelog")}<button data-a="browse">Browse exercises</button> <button data-a="addx">Type your own</button>${act === "savelog" ? `<details${draft.note ? " open" : ""}><summary>+ Add note</summary><textarea id="note" rows="3" aria-label="Workout note">${esc(draft.note || "")}</textarea></details>` : ""}${act === "savelog" ? '<button class="main" data-a="progress">Save progress</button>' : ""}<button class="main" data-a="${act}">${btn}</button>${draft.id && act === "savelog" ? "" : '<button class="link" data-a="cancel">Cancel</button>'}</div>`;
 const plain = (l) => l.name.replace(/^\d{4}-\d\d-\d\d(_(Routine: )?)?/, "");
@@ -210,7 +210,7 @@ function stats() {
     const max = Math.max(1, ...data.map((d) => d[f]));
     return `<div class="card"><h2>${title}</h2><div class="chart">${data.map((d) => `<div aria-label="${d.label}: ${d[f]}"><small>${d[f] || ""}</small><i style="height:${d[f] / max * 100}px"></i><small>${d.label}</small></div>`).join("")}</div></div>`;
   };
-  return `<div class="tabs" style="grid-template-columns:repeat(3,1fr)">${[["week", "Weekly"], ["month", "Monthly"], ["year", "Yearly"]].map(([v, n]) => `<button data-range="${v}"${v === range ? ' aria-current="page"' : ""}>${n}</button>`).join("")}</div>` + chart("Avg weight (" + db.unit + ")", "avg") + chart("Reps", "reps") + chart("Sets", "sets");
+  return `<div class="tabs" style="grid-template-columns:repeat(3,1fr)">${[["week", "Weekly"], ["month", "Monthly"], ["year", "Yearly"]].map(([v, n]) => `<button data-range="${v}"${v === range ? ' aria-current="page"' : ""}>${n}</button>`).join("")}</div>` + chart("Reps", "reps") + chart("Sets", "sets");
 }
 function saveLog() {
   const cancel = () => document.querySelector('#view [data-a="cancel"]')?.remove();
@@ -784,6 +784,23 @@ function fatOf(b) {
 const massOf = (b, lean) => fatOf(b) ? b.weight * (lean ? 1 - fatOf(b) / 100 : fatOf(b) / 100) : 0;
 const massText = (kg) => kg ? toShow(kg, 0.45359237) + " " + db.unit : "–";
 const summary = (b) => `BMI: <b>${bmiOf(b) || "–"}</b><br>Estimated body fat: <b>${fatOf(b) ? fatOf(b) + "%" : "–"}</b><br>Estimated fat mass: <b>${massText(massOf(b))}</b><br>Estimated lean mass: <b>${massText(massOf(b, true))}</b>`;
+let graph = "weight";
+$("#view").addEventListener("change", (e) => {
+  if (e.target.id === "graph") {
+    graph = e.target.value;
+    render();
+  }
+});
+function lastTime(x) {
+  const name = x.name.trim().toLowerCase(), date = draft.date || today();
+  const same = (y) => y.name.trim().toLowerCase() === name;
+  const log = name && [...db.logs].reverse().find((l) => l.id !== draft.id && l.date <= date && l.ex.some(same));
+  if (!log) return "";
+  const rows = log.ex.filter(same).flatMap((y) => y.rows.map((t) => ({ ...t, y })));
+  const done = rows.filter((t) => t.done);
+  const sets = (done.length ? done : rows).map((t) => esc(t.reps) + (t.weight ? " × " + esc(weight(t.y, t.weight)) + " " + db.unit : " reps"));
+  return `<small class="mute last">Last time (${noon(log.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}): ${sets.join(", ")}</small>`;
+}
 views.measurements = () => {
   const list = db.body || [], p = db.profile || {}, last = list.at(-1) || {}, len = imperial() ? "in" : "cm";
   const field = (id, label, value) => `<label>${label}<input id="${id}" inputmode="decimal" value="${value}"></label>`;
@@ -798,7 +815,14 @@ ${field("bh", `Height (${len})`, toShow(p.height, 2.54))}${field("bw", `Weight (
 <div id="hipbox"${p.sex === "female" ? "" : " hidden"}>${field("bhip", `Hips (${len}, optional)`, "")}</div>
 <details><summary>How to measure</summary><ul><li>Use a soft tape, snug without squeezing the skin. Stand relaxed.</li><li>Height: without shoes.</li><li>Neck: just below the Adam’s apple, tape sloping slightly down at the front.</li><li>Waist: men at the navel, women at the narrowest point. Breathe out normally.</li><li>Hips (women): feet together, at the widest point.</li></ul></details>
 <small>For adults. Body fat is an estimate (US Navy method). BMI can’t tell muscle from fat.</small><button class="main" id="bsave">Save check-in</button></div>
-${chart(`Weight (${db.unit})`, (b) => toShow(b.weight, 0.45359237))}${chart("BMI", bmiOf)}${chart("Body fat (%)", fatOf)}${chart(`Fat mass (${db.unit})`, (b) => toShow(massOf(b), 0.45359237))}${chart(`Lean mass (${db.unit})`, (b) => toShow(massOf(b, true), 0.45359237))}
+${list.length ? `<select id="graph" aria-label="Graph">${[["weight", "Weight"], ["bmi", "BMI"], ["fat", "Body fat"], ["fatmass", "Fat mass"], ["lean", "Lean mass"]].map(([v, n]) => `<option value="${v}"${v === graph ? " selected" : ""}>${n}</option>`).join("")}</select>` : ""}
+${chart(...{
+    weight: [`Weight (${db.unit})`, (b) => toShow(b.weight, 0.45359237)],
+    bmi: ["BMI", bmiOf],
+    fat: ["Body fat (%)", fatOf],
+    fatmass: [`Fat mass (${db.unit})`, (b) => toShow(massOf(b), 0.45359237)],
+    lean: [`Lean mass (${db.unit})`, (b) => toShow(massOf(b, true), 0.45359237)]
+  }[graph])}
 ${list.length ? "<h2>History</h2>" : ""}
 ${list.slice().reverse().map((b) => `<div class="card"><div class="row"><h2>${esc(b.date)}</h2><button class="link" data-body="${esc(b.id)}">Delete</button></div>Weight: <b>${massText(b.weight)}</b><br>${summary(b)}</div>`).join("")}`;
 };
