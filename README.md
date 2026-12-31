@@ -38,7 +38,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 - Option to keep the screen awake (on supported devices)
 
 ### Exercise library
-- Search, filter by muscle or equipment, and show only the equipment you own
+- Search, filter by muscle or equipment, and use a separate switch to show only the equipment you own
 - Photos (tap to enlarge) and instructions
 - Filter by level (beginner, intermediate, expert)
 - Clear all filters in one tap

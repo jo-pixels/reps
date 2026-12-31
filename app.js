@@ -27,7 +27,7 @@ function metricDefault() {
 }
 metricDefault();
 const BASE = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/";
-let lib = null, libError = false, loading = false, picking = false, q = "", muscle = "", gearF = "", mine = true, limit = 20;
+let lib = null, libError = false, loading = false, picking = false, q = "", muscle = "", gearF = "", mine = db.mine ?? true, limit = 20;
 const eq = (x) => x.equipment || "unspecified";
 async function loadLib() {
   if (lib || loading) return;
@@ -66,7 +66,7 @@ function results() {
 <details><summary>How to do it</summary><ol>${x.instructions.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></details>
 ${x.secondaryMuscles?.length ? `<details><summary>Secondary muscles</summary><p>${esc(x.secondaryMuscles.join(", "))}</p></details>` : ""}
 ${picking ? `<button class="main" data-a="pick" data-id="${esc(x.id)}">Add to workout</button>` : ""}</div>`;
-  return `<p class="mute">${list.length} exercises</p>` + list.slice(0, limit).map((x, i) => (also.length && i === main.length ? `<h2>Also works ${esc(muscle)}</h2>` : "") + card(x)).join("") + (list.length > limit ? '<button class="main" data-a="more">Show more</button>' : "");
+  return `<p class="mute">${list.length} exercises${!list.length && mine ? ". Try turning off “Only my equipment and bodyweight”." : ""}</p>` + list.slice(0, limit).map((x, i) => (also.length && i === main.length ? `<h2>Also works ${esc(muscle)}</h2>` : "") + card(x)).join("") + (list.length > limit ? '<button class="main" data-a="more">Show more</button>' : "");
 }
 function library() {
   const back = picking ? '<button data-a="back">Back to workout</button>' : "";
@@ -76,8 +76,8 @@ function library() {
   }
   const select = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${[...new Set(values)].filter(Boolean).map((v) => `<option${v === current ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
   return `<div class="card">${back || "<small>To add exercises, open a routine or log and tap Browse exercises.</small>"}<input id="q" type="search" placeholder="Search exercises" value="${esc(q)}">
-<details id="filters"${filtersOpen ? " open" : ""}><summary>Filters</summary>${select("muscle", "All muscles", lib.flatMap((x) => x.primaryMuscles).sort(), muscle)}${select("gearf", "All equipment types", lib.map(eq).sort(), gearF)}${select("level", "All levels", ["beginner", "intermediate", "expert"], level)}
-<label class="chip"><input type="checkbox" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label></details><button class="link" id="clearf">Clear all filters</button></div><div id="results">${results()}</div>`;
+<label class="chip switch"><input type="checkbox" role="switch" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label>
+<details id="filters"${filtersOpen ? " open" : ""}><summary>Filters</summary>${select("muscle", "All muscles", lib.flatMap((x) => x.primaryMuscles).sort(), muscle)}${select("gearf", "All equipment types", lib.map(eq).sort(), gearF)}${select("level", "All levels", ["beginner", "intermediate", "expert"], level)}</details><button class="link" id="clearf">Clear all filters</button></div><div id="results">${results()}</div>`;
 }
 function gear() {
   if (!lib) {
@@ -243,7 +243,7 @@ function upNext() {
   const tm = noon(today());
   tm.setDate(tm.getDate() + 1);
   const when = key(d) === today() ? "Today" : key(d) === key(tm) ? "Tomorrow" : d.toLocaleDateString(void 0, { weekday: "long" });
-  return `<div class="card"><div class="row"><h2>Up next</h2><b>${when}</b></div><h2>${esc(r.name)}</h2>${r.ex.map((x) => `<div class="mute">${esc(x.name)}: ${x.rows.length} sets</div>`).join("")}${when === "Today" ? `<button class="main" data-a="start" data-id="${r.id}">Start workout</button>` : ""}</div>`;
+  return `<div class="card"><div class="row"><h2>Up next</h2><b>${when}</b></div><h2>${esc(r.name)}</h2>${r.ex.map((x) => `<div class="mute">${esc(x.name)}: ${x.rows.length} set${x.rows.length === 1 ? "" : "s"}</div>`).join("")}${when === "Today" ? `<button class="main" data-a="start" data-id="${r.id}">Start workout</button>` : ""}</div>`;
 }
 const views = {
   today: () => upNext() + recent(),
@@ -475,24 +475,20 @@ $("#view").onchange = (e) => {
   }
   if (["muscle", "mine", "gearf"].includes(t.id)) {
     if (t.id === "mine") {
-      mine = t.checked;
-      if (mine && gearF && gearF !== "body only" && !db.equipment.includes(gearF)) {
-        gearF = "";
-        $("#gearf").value = "";
-      }
-    }
-    else if (t.id === "gearf") {
-      gearF = t.value;
-      if (gearF) {
-        mine = false;
-        $("#mine").checked = false;
-      }
-    } else muscle = t.value;
+      mine = db.mine = t.checked;
+      save();
+    } else if (t.id === "gearf") gearF = t.value;
+    else muscle = t.value;
     limit = 20;
     $("#results").innerHTML = results();
   }
   if (t.name === "unit") {
+    const old = db.unit;
     db.unit = t.value;
+    parked?.ex.forEach((x) => {
+      x.rows.forEach((r) => r.weight = weight({ unit: old }, r.weight));
+      x.unit = db.unit;
+    });
     [...db.routines, ...db.logs].forEach((w) => w.ex.forEach((x) => x.unit ||= t.value));
     save();
   }
@@ -527,6 +523,8 @@ function toXML() {
   if (db.unit) doc.documentElement.setAttribute("unit", db.unit);
   doc.documentElement.setAttribute("rest", restSeconds());
   doc.documentElement.setAttribute("awake", db.awake !== false);
+  doc.documentElement.setAttribute("mine", mine);
+  doc.documentElement.setAttribute("hidebody", !!db.hideBody);
   if (db.profile) add(doc.documentElement, "profile", db.profile);
   (db.body || []).forEach((b) => add(doc.documentElement, "body", b));
   return new XMLSerializer().serializeToString(doc);
@@ -568,8 +566,12 @@ async function importXML(f) {
   const profile = doc.getElementsByTagName("profile")[0];
   next.body = [...doc.getElementsByTagName("body")].map(attrs);
   if (profile) next.profile = attrs(profile);
+  const only = g(doc.documentElement, "mine"), hidden = g(doc.documentElement, "hidebody");
+  if (only) next.mine = only === "true";
+  if (hidden) next.hideBody = hidden === "true";
   db = next;
   parked = null;
+  mine = db.mine ?? true;
   if (REST.some(([v]) => String(v) === rest)) db.rest = Number(rest);
   if (awake) db.awake = awake === "true";
   db.since = db.lastExport = today();
@@ -718,15 +720,6 @@ function backupNudge() {
   if (!db.logs.length || days < 7 || db.snooze === today()) return "";
   return `<div class="card"><h2>Back up your data</h2><p class="mute">It has been a week or more since your last export.</p><button class="main" data-go="backup">Go to Backup</button><button class="link" id="later">Not today</button></div>`;
 }
-views.today = () => backupNudge() + upNext() + recent();
-$("#view").addEventListener("click", (e) => {
-  if (e.target.id === "later") {
-    db.snooze = today();
-    save();
-    render();
-  }
-});
-
 const baseRender = render;
 render = function() {
   baseRender();
@@ -844,24 +837,15 @@ $("#view").addEventListener("click", (e) => {
     save();
     render();
   }
-  if (t.id === "blater") {
-    db.bodySnooze = today();
-    save();
-    render();
-  }
 });
 function bodyNudge() {
   const last = db.body?.at(-1);
   if (!last || db.bodySnooze === today() || Math.round((noon(today()) - noon(last.date)) / 864e5) < 30) return "";
   return `<div class="card"><h2>Time for a check-in</h2><p class="mute">It has been 30 days since your last measurements.</p><button class="main" data-go="measurements">Add measurements</button><button class="link" id="blater">Not today</button></div>`;
 }
-const homeView = views.today;
-views.today = () => bodyNudge() + homeView();
-
 $("#view").addEventListener("click", (e) => {
   if (e.target.id !== "clearf") return;
   q = muscle = gearF = level = "";
-  mine = false;
   limit = 20;
   render();
 });
@@ -871,9 +855,8 @@ function latestRecord() {
   let last = null;
   db.logs.forEach((l) => l.ex.forEach((x) => {
     const top = Math.max(0, ...x.rows.map((t) => Number(weight(x, t.weight)) || 0));
-    if (top > (best[x.name] ? Number(weight(best[x.name], best[x.name].top)) : 0)) {
-      best[x.name] = { unit: x.unit, top };
-      best[x.name].unit = db.unit;
+    if (top > (best[x.name] || 0)) {
+      best[x.name] = top;
       last = { name: x.name, top, date: l.date };
     }
   }));
