@@ -77,7 +77,7 @@ function library() {
   const select = (id, label, values, current) => `<select id="${id}" aria-label="${label}"><option value="">${label}</option>${[...new Set(values)].filter(Boolean).map((v) => `<option${v === current ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
   return `<div class="card">${back || "<small>To add exercises, open a routine or log and tap Browse exercises.</small>"}<input id="q" type="search" placeholder="Search exercises" value="${esc(q)}">
 <details id="filters"${filtersOpen ? " open" : ""}><summary>Filters</summary>${select("muscle", "All muscles", lib.flatMap((x) => x.primaryMuscles).sort(), muscle)}${select("gearf", "All equipment types", lib.map(eq).sort(), gearF)}${select("level", "All levels", ["beginner", "intermediate", "expert"], level)}
-<label class="chip"><input type="checkbox" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label></details></div><div id="results">${results()}</div>`;
+<label class="chip"><input type="checkbox" id="mine"${mine ? " checked" : ""}>Only my equipment and bodyweight</label></details><button class="link" id="clearf">Clear all filters</button></div><div id="results">${results()}</div>`;
 }
 function gear() {
   if (!lib) {
@@ -772,6 +772,9 @@ function fatOf(b) {
   const v = p.sex === "female" ? 163.205 * Math.log10(inch(girth)) - 97.684 * Math.log10(inch(p.height)) - 78.387 : 86.01 * Math.log10(inch(girth)) - 70.041 * Math.log10(inch(p.height)) + 36.76;
   return v > 0 && v < 75 ? Math.round(v * 10) / 10 : 0;
 }
+const massOf = (b, lean) => fatOf(b) ? b.weight * (lean ? 1 - fatOf(b) / 100 : fatOf(b) / 100) : 0;
+const massText = (kg) => kg ? toShow(kg, 0.45359237) + " " + db.unit : "–";
+const summary = (b) => `BMI: <b>${bmiOf(b) || "–"}</b><br>Estimated body fat: <b>${fatOf(b) ? fatOf(b) + "%" : "–"}</b><br>Estimated fat mass: <b>${massText(massOf(b))}</b><br>Estimated lean mass: <b>${massText(massOf(b, true))}</b>`;
 views.measurements = () => {
   const list = db.body || [], p = db.profile || {}, last = list.at(-1) || {}, len = imperial() ? "in" : "cm";
   const field = (id, label, value) => `<label>${label}<input id="${id}" inputmode="decimal" value="${value}"></label>`;
@@ -779,15 +782,16 @@ views.measurements = () => {
     const data = list.slice(-8).map((b) => ({ date: b.date, v: f(b) })), max = Math.max(1, ...data.map((d) => d.v));
     return list.length ? `<div class="card"><h2>${title}</h2><div class="chart">${data.map((d) => `<div><small>${d.v || ""}</small><i style="height:${d.v / max * 100}px"></i><small>${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8))}</small></div>`).join("")}</div></div>` : "";
   };
-  const now = list.length ? `<p>BMI: <b>${bmiOf(last) || "–"}</b><br>Estimated body fat: <b>${fatOf(last) ? fatOf(last) + "%" : "–"}</b></p>` : "";
+  const now = list.length ? `<p>${summary(last)}</p>` : "";
   return `<div class="card"><h2>New check-in</h2>${now}
 <label>Formula<select id="bs"><option value="male">Male</option><option value="female"${p.sex === "female" ? " selected" : ""}>Female</option></select></label>
 ${field("bh", `Height (${len})`, toShow(p.height, 2.54))}${field("bw", `Weight (${db.unit})`, "")}${field("bn", `Neck (${len}, optional)`, "")}${field("bwa", `Waist (${len}, optional)`, "")}
 <div id="hipbox"${p.sex === "female" ? "" : " hidden"}>${field("bhip", `Hips (${len}, optional)`, "")}</div>
 <details><summary>How to measure</summary><ul><li>Use a soft tape, snug without squeezing the skin. Stand relaxed.</li><li>Height: without shoes.</li><li>Neck: just below the Adam’s apple, tape sloping slightly down at the front.</li><li>Waist: men at the navel, women at the narrowest point. Breathe out normally.</li><li>Hips (women): feet together, at the widest point.</li></ul></details>
 <small>For adults. Body fat is an estimate (US Navy method). BMI can’t tell muscle from fat.</small><button class="main" id="bsave">Save check-in</button></div>
-${chart(`Weight (${db.unit})`, (b) => toShow(b.weight, 0.45359237))}${chart("BMI", bmiOf)}${chart("Body fat (%)", fatOf)}
-${list.slice().reverse().map((b) => `<div class="card row"><span>${esc(b.date)}: ${toShow(b.weight, 0.45359237)} ${db.unit}</span><button class="link" data-body="${esc(b.id)}">Delete</button></div>`).join("")}`;
+${chart(`Weight (${db.unit})`, (b) => toShow(b.weight, 0.45359237))}${chart("BMI", bmiOf)}${chart("Body fat (%)", fatOf)}${chart(`Fat mass (${db.unit})`, (b) => toShow(massOf(b), 0.45359237))}${chart(`Lean mass (${db.unit})`, (b) => toShow(massOf(b, true), 0.45359237))}
+${list.length ? "<h2>History</h2>" : ""}
+${list.slice().reverse().map((b) => `<div class="card"><div class="row"><h2>${esc(b.date)}</h2><button class="link" data-body="${esc(b.id)}">Delete</button></div>Weight: <b>${massText(b.weight)}</b><br>${summary(b)}</div>`).join("")}`;
 };
 $("#view").addEventListener("click", (e) => {
   const t = e.target;
@@ -820,5 +824,13 @@ function bodyNudge() {
 }
 const homeView = views.today;
 views.today = () => bodyNudge() + homeView();
+
+$("#view").addEventListener("click", (e) => {
+  if (e.target.id !== "clearf") return;
+  q = muscle = gearF = level = "";
+  mine = false;
+  limit = 20;
+  render();
+});
 
 go("today");

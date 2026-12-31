@@ -34,6 +34,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 - Search, filter by muscle or equipment, and show only the equipment you own
 - Photos (tap to enlarge) and instructions
 - Filter by level (beginner, intermediate, expert)
+- Clear all filters in one tap
 - Muscle filter also lists exercises that work it as a secondary muscle
 
 ### Stats
@@ -41,7 +42,7 @@ A simple workout tracker that runs in your browser and can be saved to your phon
 - Personal records for each exercise
 
 ### Measurements
-- Weight, BMI and estimated body fat (US Navy method), with progress graphs
+- Weight, BMI and estimated body fat (US Navy method), fat mass and lean mass, with graphs and check-in history
 - For adults; the figures are estimates, not medical advice
 
 ### Settings
